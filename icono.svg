@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 512 512">
+<defs>
+<linearGradient id="oro" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffdf85"/><stop offset=".55" stop-color="#f0b63f"/><stop offset="1" stop-color="#cf8a1f"/></linearGradient>
+<linearGradient id="cara" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ffd978"/><stop offset=".5" stop-color="#ffe7a3"/><stop offset="1" stop-color="#e9a938"/></linearGradient>
+<path id="media" d="M256 84C186 84 150 122 138 186L102 300C98 316 106 326 122 326H150L154 432H256Z"/>
+<clipPath id="corte"><use xlink:href="#media"/></clipPath>
+<g id="lado">
+<use xlink:href="#media" fill="url(#oro)"/>
+<g clip-path="url(#corte)" stroke="#1d4f9c" stroke-width="13" fill="none">
+<path d="M256 103C200 103 164 132 150 178M256 130C220 130 194 146 180 172M190 190L122 176M190 216L112 204M190 242L104 232M190 268L96 260M190 294L88 288M200 319L84 316"/>
+<path d="M140 346H256M140 372H256M140 398H256M140 424H256"/>
+</g>
+<path d="M256 84C186 84 150 122 138 186L102 300C98 316 106 326 122 326H150L154 432H256" fill="none" stroke="#7a4a0c" stroke-width="5" stroke-linejoin="round"/>
+</g>
+<g id="rasgos">
+<path d="M186 226C172 218 166 232 170 248C173 262 182 268 190 262Z" fill="#f0b63f" stroke="#7a4a0c" stroke-width="4"/>
+<path d="M199 216C212 203 232 203 244 212" fill="none" stroke="#173f80" stroke-width="8" stroke-linecap="round"/>
+<path d="M198 239C210 224 232 224 244 240C230 250 212 250 198 239Z" fill="#fff" stroke="#173f80" stroke-width="6" stroke-linejoin="round"/>
+<path d="M200 239L183 243" stroke="#173f80" stroke-width="7" stroke-linecap="round"/>
+<circle cx="222" cy="237" r="8.500" fill="#101820"/>
+</g>
+</defs>
+<rect width="512" height="512" fill="#14603a"/>
+
+<use xlink:href="#lado"/><use xlink:href="#lado" transform="matrix(-1 0 0 1 512 0)"/>
+<!-- Collar -->
+<path d="M196 318H316L306 432H206Z" fill="#c9462f"/>
+<path d="M194 346C226 372 286 372 318 346M196 372C228 398 284 398 316 372M200 398C230 424 282 424 312 398" fill="none" stroke="#f7c95a" stroke-width="10"/>
+<path d="M195 359C227 385 285 385 317 359M198 385C229 411 283 411 314 385" fill="none" stroke="#2a8f9b" stroke-width="9"/>
+<!-- Cara -->
+<path d="M184 178C200 160 312 160 328 178C334 240 326 292 300 322C282 342 230 342 212 322C186 292 178 240 184 178Z" fill="url(#cara)" stroke="#7a4a0c" stroke-width="5"/>
+<path d="M182 190C200 166 312 166 330 190L328 170C304 146 208 146 184 170Z" fill="#f7c95a" stroke="#7a4a0c" stroke-width="4" stroke-linejoin="round"/>
+<use xlink:href="#rasgos"/><use xlink:href="#rasgos" transform="matrix(-1 0 0 1 512 0)"/>
+<path d="M250 246L243 278C248 285 264 285 269 278L262 246" fill="none" stroke="#a8690f" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M232 302C242 295 250 296 256 299C262 296 270 295 280 302C268 314 244 314 232 302Z" fill="#c9772a" stroke="#8a4d10" stroke-width="3" stroke-linejoin="round"/>
+<!-- Barba -->
+<path d="M241 334H271L276 424C274 440 238 440 236 424Z" fill="#1d4f9c" stroke="#7a4a0c" stroke-width="4"/>
+<path d="M241 352L271 362M240 370L272 380M239 388L273 398M238 406L274 416" stroke="#f7c95a" stroke-width="6"/>
+<!-- Buitre y cobra -->
+<path d="M246 160V122C246 104 222 100 216 116L208 130C218 128 226 130 228 138V160Z" fill="#ffdf85" stroke="#7a4a0c" stroke-width="4" stroke-linejoin="round"/>
+<circle cx="230" cy="117" r="3.500" fill="#101820"/>
+<path d="M268 160C270 150 262 142 260 130C258 116 266 108 272 104C268 92 276 82 286 82C298 82 306 90 304 98C302 103 296 104 292 105C300 110 306 118 304 131C302 143 292 150 292 160Z" fill="#2a8f9b" stroke="#7a4a0c" stroke-width="4" stroke-linejoin="round"/>
+<path d="M282 108C276 122 278 142 280 158" fill="none" stroke="#ffdf85" stroke-width="8" stroke-linecap="round"/><path d="M267 122L272 134M297 122L292 134" stroke="#c9462f" stroke-width="5" stroke-linecap="round"/><circle cx="290" cy="93" r="3.500" fill="#101820"/>
+</svg>
