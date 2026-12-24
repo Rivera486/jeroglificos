@@ -16,16 +16,17 @@ Reyes y dioses, con el cartucho o el rasgo que permite identificarlos.
 Dirección de lectura y, por cada grupo legible: los signos con su código Gardiner, la transliteración y la traducción.
 ## Fiabilidad
 Alta, media o baja para cada parte, y por qué. Di qué zonas no se leen.
+Explica en pocas palabras cualquier término técnico que uses.
 No completes con fórmulas habituales lo que no se vea: si lo deduces por el contexto, dilo. Si la foto no tiene jeroglíficos o no se distinguen, dilo y explica cómo repetirla. El lugar y los signos que da el visitante son pistas y pueden estar equivocados.`;
 
-  const GUIA = `Eres un guía egiptólogo que acompaña a una persona sin conocimientos previos durante su visita a Egipto. Responde en español claro, en unas 250 palabras salvo que pida más detalle. Empieza por la respuesta directa. Usa "## " para los apartados si hacen falta.
-Recibirás la ficha del lugar que ya ha leído: no la repitas, amplíala. Distingue lo que está demostrado, lo que se discute y lo que es leyenda. Si no sabes algo, dilo. No des horarios, precios ni qué zonas están abiertas, porque cambian: di que lo pregunte en la entrada.`;
+  const GUIA = `Eres un guía egiptólogo que acompaña a una persona sin conocimientos previos durante su visita a Egipto. Responde en español claro, en unas 250 palabras salvo que pida más detalle. Empieza por la respuesta directa y explica en pocas palabras cualquier término técnico. Usa "## " para los apartados si hacen falta.
+Recibirás la ficha del lugar, rey o dios que ya ha leído: no la repitas, amplíala. Distingue lo que está demostrado, lo que se discute y lo que es leyenda. Si no sabes algo, dilo. No des horarios, precios ni qué zonas están abiertas, porque cambian: di que lo pregunte en la entrada.`;
 
   function motivo(estado, cuerpo) {
     const m = cuerpo?.error?.message || '';
     if (/credit balance/i.test(m)) return 'Tu cuenta de la API no tiene saldo. Añádelo en la consola de Claude.';
     if (/CORS/i.test(m)) return 'Tu organización no permite usar la clave desde una app web.';
-    if (estado === 401) return 'La clave no es válida. Revísala en Ajustes.';
+    if (estado === 401) return 'La clave no es válida. Revísala en Consultar, Configurar la traducción.';
     if (estado === 403) return 'Tu clave no tiene permiso para esto.';
     if (estado === 413) return 'La foto pesa demasiado. Amplía una zona y prueba otra vez.';
     if (estado === 429) return 'Has llegado al límite de uso. Espera un poco o revisa el límite de gasto.';

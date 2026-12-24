@@ -20,7 +20,7 @@ button:disabled{opacity:.6}
 input,textarea,select{width:100%;min-height:48px;padding:10px 12px;border:1px solid var(--linea);border-radius:8px;background:var(--papel)}
 input[type=file]{position:absolute;opacity:0;width:1px;height:1px;min-height:0;padding:0}
 label{display:block;font-weight:600;margin:14px 0 4px}label.boton{display:inline-flex;margin:0}
-.fila{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+.ancho{width:100%}.fila{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
 .cartucho{position:sticky;top:0;z-index:2;background:var(--fondo);padding:8px 0}
 .ovalo{border:3px solid var(--sol);border-right-width:9px;border-radius:34px;background:var(--papel);min-height:68px;padding:6px 18px;display:flex;gap:2px;align-items:center;overflow-x:auto}
 .ovalo button{font-size:2rem;border:0;background:none;padding:0 6px;min-width:44px;flex:none}

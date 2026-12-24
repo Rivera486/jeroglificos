@@ -8,7 +8,17 @@ const esDudoso = c => c.includes('|');
 const codigos = l => l.map(c => esDudoso(c) ? '(dudoso: ' + c.split('|').slice(0, 3).join(' o ') + ')' : c).join(' ');
 const norm = t => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 const TODO = [...REYES, ...FRASES, ...DIOSES];
+// Hatshepsut es también el nombre de un lugar: en ese caso se añade "-persona".
+const slug = n => { const s = norm(n).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''); return LUGARES.some(l => l.id === s) ? s + '-persona' : s; };
+const PERSONAJES = Object.fromEntries([...REYES, ...DIOSES].filter(x => BIO[x.n]).map(x => [slug(x.n), x]));
+// Un tema es un lugar, un rey o un dios: todo lo que tiene artículo y se puede preguntar.
+function tema(id) {
+  const l = LUGARES.find(x => x.id === id); if (l) return { n: l.n, wiki: HISTORIA[id].wiki, texto: fichaTexto(l), volver: 'lugar/' + id, preguntas: PREGUNTAS };
+  const x = Object.hasOwn(PERSONAJES, id) ? PERSONAJES[id] : null; if (!x) return null;
+  return { n: x.n, wiki: [BIO[x.n].wiki], texto: `${x.tipo === 'dios' ? 'Dios o diosa' : 'Rey o reina'}: ${x.n}.\n${BIO[x.n].s.map(p => p.join(': ')).join('\n')}`, volver: 'quien/' + id, preguntas: x.tipo === 'dios' ? PREGUNTAS_DIOS : PREGUNTAS_REY };
+}
 const SIG = Object.fromEntries(SIGNOS.map(s => [s.c, s]));
+const VERSION_APP = '10'; // la misma que en sw.js
 let sel = [], cat = 'todos', filtro = '';
 
 function avisar(t) { $('#aviso').textContent = t; clearTimeout(avisar.t); avisar.t = setTimeout(() => $('#aviso').textContent = '', 4500); }
@@ -19,7 +29,8 @@ function permisoRed(que) {
   cerrarAviso?.(false);
   if (!navigator.onLine) { avisar('Ahora no tienes internet. Lo guardado en la app sigue funcionando.'); return Promise.resolve(false); }
   return new Promise(ok => {
-    const d = document.createElement('dialog'), fin = v => { cerrarAviso = null; d.close(); d.remove(); ok(v); }; cerrarAviso = fin;
+    const d = document.createElement('dialog'), fin = v => { if (!d.isConnected) return; cerrarAviso = null; d.remove(); ok(v); }; cerrarAviso = fin;
+    d.onclose = () => fin(false); // Android puede cerrarlo por su cuenta con el botón Atrás
     d.oncancel = e => { e.preventDefault(); fin(false); };
     d.innerHTML = `<h2>¿Quieres usar internet?</h2><p>${esc(que)}</p><div class="opciones"><button class="pri" data-r="no">No, seguir sin internet</button><button data-r="si">Sí, usar internet</button></div>`;
     d.onclick = e => {
@@ -76,26 +87,24 @@ function porque(r) {
   if (r.sobra.length) f.push(`No encaja: <span class="j">${r.sobra.map(car).join(' ')}</span>`);
   return `<ul class="motivos">${f.map(x => `<li>${x}</li>`).join('')}</ul>`;
 }
-function ficha(x, r) {
+function ficha(x, r, entera) {
   const conf = !r ? '' : r.exacto ? '<p class="alta">Coinciden todos los signos</p>' : r.nivel ? `<p class="baja">${r.nivel}</p>${porque(r)}` : '<p class="alta">Está completa entre tus signos</p>';
   const esc1 = (r ? [[r.et, r.s]] : x.s).map(([e, s]) => `${e ? `<p class="s">${e === 'reina' ? 'Cartucho de la reina' : 'Nombre de ' + esc(e)}</p>` : ''}<p class="j g">${jer(s)}</p>`).join('');
-  return `<article class="res"><p class="s">${{ rey: 'Rey o reina', frase: 'Frase', dios: 'Dios' }[x.tipo]}${x.f ? ', ' + esc(x.f) : ''}</p><h3>${esc(x.n)}</h3>${conf}${esc1}${x.son ? `<p><em>${esc(x.son)}</em></p>` : ''}${x.tr ? `<p>${x.trDe ? `Significado de su nombre de ${x.trDe}: ` : ''}<strong>${esc(x.tr)}</strong></p>` : ''}${x.v ? `<p>Cómo reconocerlo: ${esc(x.v)}</p>` : ''}<p>${esc(x.h)}</p></article>`;
+  return `<article class="res"><p class="s">${{ rey: 'Rey o reina', frase: 'Frase', dios: 'Dios' }[x.tipo]}${x.f ? ', ' + esc(x.f) : ''}</p><h3>${esc(x.n)}</h3>${conf}${esc1}${x.son ? `<p><em>${esc(x.son)}</em></p>` : ''}${x.tr ? `<p>${x.trDe ? `Significado de su nombre de ${x.trDe}: ` : ''}<strong>${esc(x.tr)}</strong></p>` : ''}${x.v ? `<p>Cómo reconocerlo: ${esc(x.v)}</p>` : ''}<p>${esc(x.h)}</p>${!entera && BIO[x.n] ? `<a class="boton" href="#quien/${slug(x.n)}">Leer su historia completa</a>` : ''}</article>`;
 }
 
 /* ---------- Leer ---------- */
-let deFoto = false; // si los signos marcados salen de la foto abierta
 function leer() {
-  if (!sel.length) deFoto = false;
   const cats = ['todos', ...new Set(SIGNOS.map(s => s.cat))];
-  vista.innerHTML = `<h2>Marca los signos que ves</h2><p class="s">Mejor si son los de dentro de un óvalo. El orden da igual.</p>
+  vista.innerHTML = `<h2>Leer jeroglíficos</h2><a class="boton pri ancho" href="#foto">Leer con una foto</a><h3>O marca los signos que ves</h3><p class="s">Busca un óvalo con dibujos dentro: ahí va el nombre de un rey. El orden da igual.</p>
+  <details><summary><strong>Cómo se usa</strong></summary><ol><li>Toca abajo los dibujos que veas en la pared. Irán apareciendo en el óvalo.</li><li>Si no encuentras uno, escribe lo que parece.</li><li>Pulsa Ver resultados. Si no es seguro, verás las opciones más probables y qué signo buscar para decidir.</li><li>Si no sale nada, guárdalo en Dudas y pregúntalo cuando tengas internet.</li></ol></details>
   <div class="cartucho"><div class="ovalo" id="ov"></div><div class="fila"><button id="ver" class="pri">Ver resultados</button><button id="borrar">Vaciar</button></div></div>
-  <a class="boton" href="#foto">Buscar signos con una foto</a>
   <label for="q">Buscar un signo por lo que parece</label><input id="q" type="search" placeholder="pato, sol, cesto, letra N..." value="${esc(filtro)}">
   <div class="cats" role="group" aria-label="Tipo de signo">${cats.map(c => `<button data-cat="${c}" aria-pressed="${c === cat}">${c[0].toUpperCase() + c.slice(1)}</button>`).join('')}</div>
   <div class="rejilla" id="rej"></div><section id="res" tabindex="-1"></section>`;
   enlazarSel(); pintarRej();
   $('#q').oninput = e => { filtro = e.target.value; pintarRej(); };
-  $('.cats').onclick = e => { const b = e.target.closest('[data-cat]'); if (!b) return; cat = b.dataset.cat; document.querySelectorAll('[data-cat]').forEach(x => x.setAttribute('aria-pressed', x === b)); pintarRej(); };
+  $('.cats').onclick = e => { const b = e.target.closest('[data-cat]'); if (!b) return; cat = b.dataset.cat; filtro = $('#q').value = ''; document.querySelectorAll('[data-cat]').forEach(x => x.setAttribute('aria-pressed', x === b)); pintarRej(); };
   $('#rej').onclick = e => { const b = e.target.closest('[data-c]'); if (b) { sel.push(b.dataset.c); pintarSel(); } };
 }
 function enlazarSel() {
@@ -105,53 +114,99 @@ function enlazarSel() {
   $('#ver').onclick = () => { if (sel.length) location.hash = 'resultado'; else avisar('Marca primero algún signo'); };
 }
 
-/* ---------- Recortar un signo de una foto ---------- */
-let fo = null; // foto abierta: { blob, img, v: zona visible, r: recorte }, ambas en píxeles de la foto
+/* ---------- Leer una foto: entera o el recuadro que elija el usuario ---------- */
+// Foto abierta: v = zona visible, r = recuadro elegido, z = signos encontrados (null si aún no se ha leído). Todo en píxeles de la foto.
+let fo = null;
+const gemelos = {}; for (const [a, b] of Object.entries(EQUIVALENTES)) (gemelos[b] ??= [b]).push(a);
+const PATRONES = TODO.flatMap(x => x.s.map(([et, s]) => ({ x, et, s: s.split(' ').map(c => { const b = EQUIVALENTES[c] || c; return b === 'N35' ? ['N35', 'S3'] : gemelos[b] || [c]; }) }))); // la corona roja también vale por la N
+// Qué textos encajan con los signos de la foto: los más probables y las frases que se ven completas dentro.
+function posibilidades(z, lugar) {
+  const aqui = LUGARES.find(l => l.id === lugar), l = Lector.comparar(z.map(s => Object.fromEntries(s.l.map(q => [q.c, q.p]))), PATRONES), u = [];
+  // Un rey con muchos monumentos en la ruta es más probable.
+  for (const r of l) { r.p += .07 * Math.min(5, r.t.x.l?.length || 0); if (aqui && (aqui.b.includes(r.t.x.n) || r.t.x.l?.includes(lugar))) r.p += .3; }
+  l.sort((a, b) => b.p - a.p); for (const r of l) if (r.p > 0 && r.pares.length > 1 + (z.length > 3) - (z.length < 2) && !u.some(q => q.t.x === r.t.x)) u.push(r);
+  const top = u.slice(0, 5), dentro = l.filter(r => !top.some(q => q.t.x === r.t.x) && r.t.x.tipo !== 'rey' && r.n > 1 && r.pares.length === r.n && r.pares.every(q => q[2] > .3)).slice(0, 3);
+  return { top, dentro };
+}
 function foto() {
-  if (!sel.length) deFoto = true;
-  vista.innerHTML = `<p><a class="boton" href="#leer">Volver a la lista</a></p><h2>Buscar signos con una foto</h2>
-  <p class="s">Con internet, traduce la foto entera. Sin internet, rodea con el dedo un solo signo y elige entre los que más se parecen.</p>
+  vista.innerHTML = `<p><a class="boton" href="#leer">Volver</a></p><h2>Leer una foto</h2>
+  <p class="s">Haz la foto de frente y de cerca. Lo mejor es que un solo óvalo con signos (cartucho) llene la pantalla.</p>
   <div class="fila"><label class="boton ${fo ? '' : 'pri'}" for="cam">Hacer foto</label><input id="cam" type="file" accept="image/*" capture="environment"><label class="boton" for="gal">Elegir de la galería</label><input id="gal" type="file" accept="image/*"></div>
-  <div id="zona" ${fo ? '' : 'hidden'}><canvas id="lz" aria-label="Foto. Arrastra para rodear un signo"></canvas>
-  <div class="fila"><button id="mas">Ampliar lo rodeado</button><button id="toda">Ver foto entera</button></div>
-  <button class="pri" id="tr">Traducir la foto con internet</button>
-  <div id="cand" aria-live="polite"></div>
-  <div class="cartucho"><div class="ovalo" id="ov"></div><div class="fila"><button id="ver" class="pri">Ver resultados</button><button id="borrar">Vaciar</button><button id="aduda">Guardar foto en Dudas</button></div></div></div>`;
-  enlazarSel();
+  <div id="zona" ${fo ? '' : 'hidden'}><p id="guia" role="status"></p><canvas id="lz" aria-label="Foto. Arrastra el dedo para rodear una parte"></canvas>
+  <div class="fila" id="acc"></div><section id="lect" aria-live="polite"></section></div>`;
   $('#cam').onchange = $('#gal').onchange = async e => {
     const f = e.target.files[0]; if (!f) return; avisar('Preparando foto...');
-    try { const blob = await reducir(f), img = await createImageBitmap(blob); fo = { blob, img, v: { x: 0, y: 0, w: img.width, h: img.height }, r: null }; sel = []; deFoto = true; $('#aviso').textContent = ''; if (location.hash === '#foto') foto(); }
+    try { const blob = await reducir(f), img = await createImageBitmap(blob); fo?.img.close(); fo = { blob, img, v: { x: 0, y: 0, w: img.width, h: img.height }, r: null, z: null }; $('#aviso').textContent = ''; if (location.hash === '#foto') foto(); }
     catch { avisar('No he podido leer esa imagen. Prueba con otra.'); e.target.value = ''; }
   };
   if (!fo) return;
-  const lz = $('#lz'), cx = lz.getContext('2d');
+  const lz = $('#lz'), cx = lz.getContext('2d'), entera = () => ({ x: 0, y: 0, w: fo.img.width, h: fo.img.height });
   const pintar = () => {
-    const { v, r, img } = fo, W = vista.clientWidth - 32, k = Math.min(W / v.w, innerHeight * .5 / v.h), dpr = devicePixelRatio || 1;
+    const { v, r, z, img } = fo, W = vista.clientWidth - 32, k = Math.min(W / v.w, innerHeight * .5 / v.h), dpr = devicePixelRatio || 1;
     lz.style.width = v.w * k + 'px'; lz.style.height = v.h * k + 'px'; lz.width = Math.round(v.w * k * dpr); lz.height = Math.round(v.h * k * dpr);
-    cx.drawImage(img, v.x, v.y, v.w, v.h, 0, 0, lz.width, lz.height);
-    if (r) { const q = lz.width / v.w, a = [(r.x - v.x) * q, (r.y - v.y) * q, r.w * q, r.h * q]; cx.lineWidth = 5 * dpr; cx.strokeStyle = '#14262e'; cx.strokeRect(...a); cx.lineWidth = 3 * dpr; cx.strokeStyle = '#f0be5a'; cx.strokeRect(...a); }
+    cx.drawImage(img, v.x, v.y, v.w, v.h, 0, 0, lz.width, lz.height); const q = lz.width / v.w;
+    const caja = b => { const a = [(b.x - v.x) * q, (b.y - v.y) * q, b.w * q, b.h * q]; cx.lineWidth = 5 * dpr; cx.strokeStyle = '#14262e'; cx.strokeRect(...a); cx.lineWidth = 3 * dpr; cx.strokeStyle = '#f0be5a'; cx.strokeRect(...a); return a; };
+    (z || []).forEach((s, i) => { const [x, y] = caja(s), t = 20 * dpr; cx.fillStyle = '#f0be5a'; cx.fillRect(x, y, t * (i > 8 ? 1.4 : 1), t); cx.fillStyle = '#14262e'; cx.font = `bold ${15 * dpr}px system-ui,sans-serif`; cx.fillText(i + 1, x + 5 * dpr, y + 15.5 * dpr); });
+    if (r) caja(r);
   };
-  const punto = e => { const b = lz.getBoundingClientRect(), { v } = fo, l = (n, m) => Math.min(m, Math.max(0, n)); return [v.x + l((e.clientX - b.left) / b.width, 1) * v.w, v.y + l((e.clientY - b.top) / b.height, 1) * v.h]; };
-  const limpiar = () => { fo.r = null; $('#cand').innerHTML = ''; pintar(); };
-  let ini = null;
-  lz.onpointerdown = e => { if (!e.isPrimary) return; ini = punto(e); try { lz.setPointerCapture(e.pointerId); } catch { } limpiar(); };
-  lz.onpointermove = e => { if (!ini || !e.isPrimary) return; const p = punto(e); fo.r = { x: Math.min(ini[0], p[0]), y: Math.min(ini[1], p[1]), w: Math.abs(p[0] - ini[0]), h: Math.abs(p[1] - ini[1]) }; pintar(); };
-  lz.onpointercancel = () => { ini = null; limpiar(); };
-  lz.onpointerup = () => { if (!ini) return; ini = null; proponer(); };
-  const proponer = () => {
-    const r = fo.r; if (!r || Math.max(r.w, r.h) < fo.v.w * .02 || Math.min(r.w, r.h) < 4) { limpiar(); return avisar('Arrastra el dedo para rodear el signo'); }
-    if (Math.max(r.w, r.h) < 24) { $('#cand').innerHTML = '<p class="baja">Ese signo se ve demasiado pequeño. Haz la foto más de cerca.</p>'; return; }
-    const l = Reconocer.buscar(fo.img, r, 12);
-    if (!l.length) { $('#cand').innerHTML = '<p class="baja">Ahí no distingo ningún dibujo. Rodea el signo entero o prueba con otra foto.</p>'; return; }
-    $('#cand').innerHTML = `<h3>¿Cuál es?</h3><p class="s">De más a menos parecido. Compara el dibujo antes de elegir.</p><div class="rejilla">${l.map(({ c }) => `<button class="signo" data-c="${c}"><span class="j">${car(c)}</span>${esc(SIG[c].ve)}</button>`).join('')}</div><div class="fila"><button id="dudo">No sé cuál es</button></div><p class="s">Si no lo tienes claro, la app tendrá en cuenta todos los parecidos.</p>`;
-    $('#dudo').onclick = () => { sel.push(l.map(x => x.c).join('|')); pintarSel(); limpiar(); avisar('Añadido como signo dudoso'); };
+  const punto = e => { const b = lz.getBoundingClientRect(), { v } = fo, l = n => Math.min(1, Math.max(0, n)); return [v.x + l((e.clientX - b.left) / b.width) * v.w, v.y + l((e.clientY - b.top) / b.height) * v.h]; };
+  const traducir = async () => { try { trabajo = { foto: await zonaVisible(), vuelta: 'foto' }; location.hash = 'traduccion'; } catch { avisar('No he podido preparar la foto. Prueba con otra.'); } };
+  const guardar = () => { borrador = { foto: fo.blob, lugar: lugarReciente, signos: fo.z?.length ? fo.z.map(s => s.l.slice(0, s.fijo ? 1 : 3).map(q => q.c).join('|')) : undefined }; location.hash = 'nueva'; };
+  const mostrar = () => {
+    pintar(); const { r, z } = fo;
+    if (!z) {
+      $('#guia').innerHTML = r ? '<strong>Se leerá solo lo que has rodeado.</strong>' : '<strong>Se leerá la foto entera.</strong> Si solo quieres una parte, rodéala con el dedo.';
+      const con = '<button id="tr" class="ancho">Traducir con internet</button>', sin = '<button id="sin" class="ancho">Leer sin internet</button>';
+      $('#acc').innerHTML = (navigator.onLine ? con + sin : sin + con).replace('ancho', 'pri ancho') + `${r ? '<button id="toda">Mejor la foto entera</button>' : ''}<button id="aduda">Guardar foto en Dudas</button>`;
+      $('#lect').innerHTML = `<p class="s">Con internet se traduce el texto completo. Sin internet, la app busca los signos y te dice a qué reyes, dioses o frases se parecen.${r ? '' : ' En una pared entera falla mucho: rodea un solo óvalo.'}</p>`;
+      $('#sin').onclick = leerZona; if (r) $('#toda').onclick = () => { fo.r = null; mostrar(); };
+    } else {
+      $('#guia').innerHTML = '<strong>Tiene que haber un recuadro por signo.</strong> Toca uno para quitarlo. Rodea con el dedo el que falte. No hace falta que sepas cuál es.';
+      $('#acc').innerHTML = `${z.length ? '<button id="limpia">Quitar todos</button>' : ''}<button id="otra">Elegir otra zona</button><button id="tr">Traducir con internet</button><button id="aduda">Guardar en Dudas</button>`;
+      if (z.length) $('#limpia').onclick = () => { fo.z = []; fo.auto = false; mostrar(); }; $('#otra').onclick = () => { fo.z = fo.r = null; fo.v = entera(); mostrar(); };
+      lectura();
+    }
+    $('#tr').onclick = traducir; $('#aduda').onclick = guardar;
   };
-  $('#cand').onclick = e => { const b = e.target.closest('[data-c]'); if (!b) return; sel.push(b.dataset.c); pintarSel(); limpiar(); avisar(`Añadido: ${SIG[b.dataset.c].ve}`); };
-  $('#mas').onclick = () => { const r = fo.r; if (!r) return avisar('Rodea primero la zona que quieres ampliar'); if (Math.min(r.w, r.h) < 20) return avisar('No se puede ampliar más. Haz la foto más de cerca.'); fo.v = { ...r }; limpiar(); };
-  $('#toda').onclick = () => { fo.v = { x: 0, y: 0, w: fo.img.width, h: fo.img.height }; limpiar(); };
-  $('#tr').onclick = async () => { try { trabajo = { foto: await zonaVisible(), signos: sel.length ? [...sel] : undefined, vuelta: 'foto' }; location.hash = 'traduccion'; } catch { avisar('No he podido preparar la foto. Prueba con otra.'); } };
-  $('#aduda').onclick = () => { borrador = { foto: fo.blob, lugar: lugarReciente, signos: sel.length ? [...sel] : undefined }; location.hash = 'nueva'; };
-  pintar(); setTimeout(Reconocer.preparar, 50);
+  const lectura = () => {
+    const z = fo.z; if (!z.length) { $('#lect').innerHTML = '<p>Rodea con el dedo los signos, uno a uno. Con tres o cuatro ya suele haber una buena pista.</p>'; return; }
+    const { top, dentro } = posibilidades(z, lugarReciente), una = (r, i) => `<li><details><summary><strong>${i ? i + '. ' : ''}${esc(r.t.x.n)}</strong><br><span class="s">${esc({ rey: 'Rey o reina', frase: 'Frase', dios: 'Dios' }[r.t.x.tipo])}${r.t.x.tr ? ': ' + esc(r.t.x.tr) : ''}. Encajan ${r.pares.length} de sus ${r.n} signos</span></summary>${ficha(r.t.x)}</details></li>`;
+    $('#lect').innerHTML = `${top.length ? `<h3>Puede que ponga</h3>${fo.auto ? '<p class="baja">Primer intento. Suele fallar si los recuadros no coinciden con los signos. Corrígelos en la foto y acertará mucho más.</p>' : ''}<p class="s">De más a menos probable. Es una pista: compárala con el dibujo antes de darla por buena.${z.length < 3 ? ' Con tan pocos signos es fácil equivocarse; rodea alguno más.' : ''}</p><ul class="lista">${top.map((r, i) => una(r, i + 1)).join('')}</ul>` : '<p class="baja">Con estos signos no me sale ningún texto conocido. Revisa los recuadros o tradúcela con internet.</p>'}
+    ${dentro.length ? `<h3>También podría contener</h3><ul class="lista">${dentro.map(r => una(r)).join('')}</ul>` : ''}
+    <label for="lu">¿Dónde estás? (ayuda a acertar)</label><select id="lu">${opcionesLugar()}</select>
+    <h3>Signos que creo ver</h3><p class="s">No tienes que hacer nada. Si reconoces uno que está mal, ábrelo y elige el bueno.</p>
+    <ul class="lista">${z.map((s, i) => `<li><details><summary>${i + 1}. <span class="j g">${car(s.l[0].c)}</span> ${esc(SIG[s.l[0].c].ve)}${s.fijo ? ' (elegido por ti)' : ''}</summary><div class="rejilla">${s.l.slice(0, 12).map(({ c }) => `<button class="signo" data-z="${i}" data-c="${c}"><span class="j">${car(c)}</span>${esc(SIG[c].ve)}</button>`).join('')}</div><p></p></details></li>`).join('')}</ul>`;
+    $('#lu').value = lugarReciente; $('#lu').onchange = e => { ponerLugar(e.target.value); lectura(); };
+  };
+  $('#lect').onclick = e => { const b = e.target.closest('[data-z]'); if (!b) return; const s = fo.z[b.dataset.z]; s.fijo = true; s.l = [{ c: b.dataset.c, p: 1 }, ...s.l.filter(q => q.c !== b.dataset.c).map(q => ({ c: q.c, p: 0 }))]; lectura(); avisar('Cambiado: ' + SIG[b.dataset.c].ve); };
+  const pausa = () => new Promise(r => setTimeout(r, 30));
+  async function leerZona() {
+    const yo = fo, zona = fo.r || fo.v; if (Math.min(zona.w, zona.h) < 24) return avisar('Esa parte es demasiado pequeña. Haz la foto más de cerca.');
+    fo.v = zona; fo.r = null; pintar(); $('#guia').textContent = 'Buscando signos. Tarda unos segundos...'; $('#acc').innerHTML = $('#lect').innerHTML = ''; ocupado = true; await pausa();
+    try {
+      const l = Lector.partir(yo.img, zona), z = []; for (const r of l) { if (fo !== yo || !lz.isConnected) return; const s = Lector.signo(yo.img, r); if (s.length) z.push({ ...r, l: s }); await pausa(); }
+      if (fo !== yo || !lz.isConnected) return; fo.z = z; fo.auto = true; mostrar();
+      if (!z.length) $('#lect').innerHTML = '<p class="baja">Ahí no distingo signos. Rodéalos con el dedo uno a uno, o haz otra foto más de cerca y con luz de lado.</p>';
+      else if (z.length > 12) $('#lect').insertAdjacentHTML('afterbegin', '<p class="baja">Hay demasiados signos juntos para acertar. Pulsa «Elegir otra zona» y rodea un solo óvalo.</p>');
+    } catch { fo.z = null; if (lz.isConnected) { mostrar(); avisar('No he podido leerla. Prueba con otra zona.'); } } finally { ocupado = false; }
+  }
+  let ini = null, ocupado = false;
+  lz.onpointerdown = e => { if (!e.isPrimary || ocupado) return; ini = { p: punto(e), x: e.clientX, y: e.clientY }; try { lz.setPointerCapture(e.pointerId); } catch { } fo.r = null; pintar(); };
+  lz.onpointermove = e => { if (!ini || !e.isPrimary) return; const p = punto(e), i = ini.p; fo.r = { x: Math.min(i[0], p[0]), y: Math.min(i[1], p[1]), w: Math.abs(p[0] - i[0]), h: Math.abs(p[1] - i[1]) }; pintar(); };
+  lz.onpointercancel = () => { ini = null; fo.r = null; mostrar(); };
+  lz.onpointerup = e => {
+    if (!ini) return; const toque = Math.hypot(e.clientX - ini.x, e.clientY - ini.y) < 12, [x, y] = ini.p, r = fo.r; ini = null;
+    if (!fo.z) { if (toque || !r || Math.min(r.w, r.h) < 4) fo.r = null; return mostrar(); }
+    fo.r = null;
+    if (toque) { const s = fo.z.filter(q => x >= q.x && y >= q.y && x <= q.x + q.w && y <= q.y + q.h).sort((a, b) => a.w * a.h - b.w * b.h)[0]; if (s) { fo.auto = false; fo.z = fo.z.filter(q => q !== s); avisar('Recuadro quitado'); } return mostrar(); }
+    if (!r || Math.max(r.w, r.h) < 24 || Math.min(r.w, r.h) < 4) { avisar('Ese signo se ve demasiado pequeño. Acércate más.'); return mostrar(); }
+    const l = Lector.signo(fo.img, r); if (!l.length) { avisar('Ahí no distingo ningún dibujo'); return mostrar(); }
+    // El recuadro nuevo sustituye al que ocupaba casi el mismo sitio.
+    const tapa = q => Math.max(0, Math.min(q.x + q.w, r.x + r.w) - Math.max(q.x, r.x)) * Math.max(0, Math.min(q.y + q.h, r.y + r.h) - Math.max(q.y, r.y)); fo.z = [...fo.z.filter(q => tapa(q) < .45 * (q.w * q.h + r.w * r.h - tapa(q))), { ...r, l }]; fo.auto = false; mostrar();
+  };
+  let ancho = vista.clientWidth; // al girar el móvil hay que volver a encajar la foto
+  onresize = () => { if (lz.isConnected && vista.clientWidth !== ancho) { ancho = vista.clientWidth; pintar(); } };
+  mostrar(); setTimeout(Reconocer.preparar, 50);
 }
 function pintarSel() {
   $('#ov').innerHTML = sel.length ? sel.map((c, i) => `<button class="j" data-i="${i}" aria-label="Quitar ${esDudoso(c) ? 'signo dudoso' : esc(SIG[c].ve)}">${esDudoso(c) ? '?' : car(c)}</button>`).join('') : '<span class="s">Aquí aparecerán. Toca uno para quitarlo.</span>';
@@ -169,28 +224,28 @@ function resultado() {
   const lista = l => l.map(x => ficha(x.x, x)).join('');
   vista.innerHTML = `<h2>Resultado</h2><p class="j g">${jer(sel.join(' '))}</p>
   <label for="lu">¿Dónde estás? (ayuda a ordenar las opciones)</label><select id="lu">${opcionesLugar()}</select>
-  ${reyes > 1 ? '<p class="baja" style="margin-top:14px">Varios reyes usaron este mismo nombre. Mira el otro cartucho para distinguirlos.</p>' : ''}
+  ${reyes > 1 ? '<p class="baja" style="margin-top:14px">Varios reyes usaron este mismo nombre. Mira el otro óvalo que suele haber al lado para distinguirlos.</p>' : ''}
   ${lista(seguro)}
   ${!seguro.length && probable.length ? `<h3>No es seguro. Lo más probable es:</h3><p class="s">${pocos ? 'Con un solo signo hay muchas posibilidades. Añade otro para afinar.' : 'De más a menos probable. Mira si está el signo que falta para decidir.'}</p>${lista(probable)}` : ''}
   ${trozos.length ? `<h3>También reconozco dentro</h3>${lista(trozos)}` : ''}
   ${seguro.length && probable.length ? `<details><summary>Si no te encaja, otras posibilidades</summary>${lista(probable.slice(0, 3))}</details>` : ''}
   ${!seguro.length && !probable.length && !trozos.length ? '<p style="margin-top:14px">No tengo ninguna opción razonable para esta combinación. Puede ser un texto que no está en la app.</p>' : ''}
   <h3>Signo a signo</h3><ul class="lista">${[...new Set(sel)].map(c => esDudoso(c) ? `<li style="padding:10px 0"><strong>Signo dudoso.</strong> Se parece a: ${c.split('|').slice(0, 4).map(dib).join('; ')}</li>` : `<li style="padding:10px 0"><span class="j g">${car(c)}</span> ${esc(SIG[c].ve)}. ${SIG[c].son !== '-' ? `Suena <strong>${esc(SIG[c].son)}</strong>. ` : ''}${esc(SIG[c].sig)}</li>`).join('')}</ul>
-  <div class="fila"><a class="boton" href="#leer">Cambiar signos</a>${deFoto && fo ? '<a class="boton" href="#foto">Volver a la foto</a>' : ''}<button class="pri" id="aduda">Guardar en Dudas</button></div>`;
+  <div class="fila"><a class="boton" href="#leer">Cambiar signos</a><button class="pri" id="aduda">Guardar en Dudas</button></div>`;
   $('#lu').value = lugarReciente; $('#lu').onchange = e => { ponerLugar(e.target.value); resultado(); };
-  $('#aduda').onclick = () => { borrador = { signos: [...sel], lugar: lugarReciente, foto: deFoto && fo ? fo.blob : undefined }; location.hash = 'nueva'; };
+  $('#aduda').onclick = () => { borrador = { signos: [...sel], lugar: lugarReciente }; location.hash = 'nueva'; };
 }
 /* ---------- Traducir la foto entera con internet ---------- */
 let trabajo = null, enCurso = null; // trabajo: { foto, lugar, nota, signos, id, vuelta }
 // Si el usuario ha ampliado una zona, se envía solo esa zona.
 function zonaVisible() {
-  const { v, img, blob } = fo; if (v.w === img.width && v.h === img.height) return blob;
+  const { img, blob } = fo, v = fo.r || fo.v; if (v.w === img.width && v.h === img.height) return blob;
   const c = document.createElement('canvas'), k = Math.min(3, Math.max(1, 1000 / Math.max(v.w, v.h))); c.width = Math.round(v.w * k); c.height = Math.round(v.h * k);
   const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(img, v.x, v.y, v.w, v.h, 0, 0, c.width, c.height);
   return new Promise((ok, mal) => c.toBlob(b => b ? ok(b) : mal(), 'image/jpeg', .92));
 }
 const opcionesLugar = () => `<option value="">Sin indicar</option>${LUGARES.map(l => `<option value="${l.id}">${esc(l.ciudad)}: ${esc(l.n)}</option>`).join('')}`;
-const formato = t => t.split('\n').map(l => l.trim()).filter(Boolean).map(l => {
+const formato = t => t.split('\n').map(l => l.trim()).filter(l => l && !/^[-*_]{3,}$/.test(l)).map(l => {
   const h = l.match(/^#+\s+(.*)/), s = esc(h ? h[1] : l.replace(/^[-*]\s+/, '• ')).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/\*([^\s*][^*]*?)\*/g, '<em>$1</em>');
   return h ? `<h3>${s}</h3>` : `<p>${s}</p>`;
 }).join('');
@@ -199,7 +254,7 @@ function traduccion() {
   const conClave = !!Traducir.clave.leer(), volver = d.id ? 'duda/' + d.id : 'foto';
   vista.innerHTML = `<p><a class="boton" href="#${volver}">Volver</a></p><h2>Traducir con internet</h2><img class="foto" alt="Foto que se va a traducir" src="${url(d.foto)}">
   <label for="lu">Lugar (ayuda a acertar)</label><select id="lu">${opcionesLugar()}</select>
-  ${conClave ? '<div class="fila"><button class="pri" id="ya">Traducir ahora</button><button id="no" hidden>Cancelar</button></div><p class="s">La foto se envía a Claude con tu clave. Suele costar unos céntimos.</p>'
+  ${conClave ? '<div class="fila"><button class="pri" id="ya">Traducir ahora</button><button id="no" hidden>Cancelar</button></div><p class="s">La foto se envía a Claude con tu clave. Suele costar unos céntimos. Mientras responde, no salgas de esta pantalla ni cambies de app.</p>'
     : '<p style="margin-top:14px">Envía la foto y la pregunta a la app de IA que tengas en el móvil. O activa la traducción aquí dentro con una clave propia, que es de pago.</p>'}
   <div class="fila"><button id="co" class="${conClave ? '' : 'pri'}">Compartir con mi app de IA</button>${conClave ? '' : '<a class="boton" href="#ajustes">Activar dentro de la app</a>'}</div>
   <p id="est" role="status"></p><section id="sal"></section><div id="fin"></div>`;
@@ -219,14 +274,14 @@ function traduccion() {
       if (d.id) { try { await guardarRespuesta(d); est.textContent += ' Guardada en la duda.'; } catch { est.textContent += ' No se ha podido guardar en la duda.'; } }
       if (est.isConnected) terminar(d);
     } catch (e) {
-      est.innerHTML = e.cancelado ? 'Cancelado.' : `<span class="baja">${esc(e.message)}</span>`; if (est.isConnected && !e.cancelado) ofrecerDuda(d);
+      est.innerHTML = e.cancelado ? 'Cancelado.' : `<span class="baja">${esc(e.message)}</span>`; if (est.isConnected) { if (d.respuesta) terminar(d); else if (!e.cancelado) ofrecerDuda(d); }
     } finally { clearInterval(reloj); ya.disabled = false; ya.textContent = 'Traducir otra vez'; no.hidden = true; if (enCurso === ctl) enCurso = null; }
   };
 }
 const pistas = d => `Foto hecha en: ${nomLugar(d.lugar)}.${d.nota ? ` Nota del visitante: ${d.nota}.` : ''}${d.signos ? ` Signos que el visitante cree ver (códigos Gardiner): ${codigos(d.signos)}.` : ''} ¿Qué pone?`;
 async function guardarRespuesta(d) { const g = await op('readonly', s => s.get(d.id)); if (g) await op('readwrite', s => s.put({ ...g, lugar: d.lugar || g.lugar, respuesta: d.respuesta })); contar(); }
 async function guardarDuda(d) { const id = Date.now(), { foto, lugar, nota, signos, respuesta } = d; await op('readwrite', s => s.put({ id, foto, lugar, nota, signos, respuesta })); d.id = id; navigator.storage?.persist?.(); contar(); }
-const botonGuardar = (d, texto) => { $('#fin').innerHTML = `<div class="fila"><button id="gd">${texto}</button></div>`; $('#gd').onclick = async () => { try { await guardarDuda(d); $('#fin').innerHTML = '<p class="alta">Guardada en Dudas. Podrás verla sin internet.</p>'; } catch { avisar('No se ha podido guardar. Revisa si queda espacio.'); } }; };
+const botonGuardar = (d, texto) => { $('#fin').innerHTML = `<div class="fila"><button id="gd">${texto}</button></div>`; $('#gd').onclick = async e => { const b = e.currentTarget, fin = $('#fin'); b.disabled = true; try { await guardarDuda(d); fin.innerHTML = '<p class="alta">Guardada en Dudas. Podrás verla sin internet.</p>'; } catch { b.disabled = false; avisar('No se ha podido guardar. Revisa si queda espacio.'); } }; };
 function ofrecerDuda(d) { if (!d.id) botonGuardar(d, 'Guardar en Dudas para luego'); }
 function terminar(d) { $('#sal').innerHTML = formato(d.respuesta) + '<p class="s">La IA puede equivocarse. Compárala con el cartel del lugar o con la app.</p>'; if (!d.id) botonGuardar(d, 'Guardar para verla sin internet'); }
 let lugarReciente = (() => { try { return localStorage.getItem('lugar') || ''; } catch { return ''; } })();
@@ -244,28 +299,28 @@ const copiar = async (d, texto = pregunta(d)) => { try { await navigator.clipboa
 
 function ajustes() {
   const hay = !!Traducir.clave.leer();
-  vista.innerHTML = `<h2>Traducción dentro de la app</h2><p>Con una clave propia de la API de Claude, la app traduce la foto entera sin salir de ella. Se paga por uso y va aparte de la app de Claude.</p>
+  vista.innerHTML = `<h2>Traducción dentro de la app</h2><p>Con una clave propia de Claude, la app traduce la foto entera sin salir de ella. Se paga por uso y va aparte de la app de Claude.</p>
   <ol><li>Crea la clave en platform.claude.com, dentro de un espacio de trabajo solo para esta app.</li><li>Pon a ese espacio un límite de gasto bajo.</li><li>Pégala directamente aquí. No se la envíes a nadie.</li></ol>
   <p class="${hay ? 'alta' : 's'}">${hay ? 'Hay una clave guardada en este móvil.' : 'No hay ninguna clave guardada.'}</p>
   <label for="cl">${hay ? 'Cambiar la clave' : 'Clave'}</label><input id="cl" type="password" autocomplete="off" autocapitalize="off" spellcheck="false">
   <div class="fila"><button class="pri" id="gc">Comprobar y guardar</button>${hay ? '<button id="bc">Quitar la clave</button>' : ''}</div><p id="ec" role="status"></p>
   <p class="s">Se guarda sin cifrar en este navegador y solo se envía a Claude. Si pierdes el móvil, borra la clave en la consola.</p><p><a class="boton" href="#foto">Ir a la foto</a></p>`;
   $('#gc').onclick = async () => {
-    const k = $('#cl').value.trim(), e = $('#ec'); if (!k) return avisar('Pega primero la clave');
+    const k = $('#cl').value.trim(), e = $('#ec'), gc = $('#gc'); if (!k) return avisar('Pega primero la clave');
     if (!await permisoRed('Se comprobará la clave con Claude. No tiene coste.')) return;
-    e.textContent = 'Comprobando...'; $('#gc').disabled = true;
+    e.textContent = 'Comprobando...'; gc.disabled = true;
     try { await Traducir.comprobar(k); Traducir.clave.guardar(k); avisar('Clave guardada'); if (location.hash === '#ajustes') ajustes(); }
-    catch (x) { e.innerHTML = `<span class="baja">${esc(x.claro ? x.message : 'No se ha podido guardar en este navegador.')}</span>`; $('#gc').disabled = false; }
+    catch (x) { e.innerHTML = `<span class="baja">${esc(x.claro ? x.message : 'No se ha podido guardar en este navegador.')}</span>`; gc.disabled = false; }
   };
   if (hay) $('#bc').onclick = () => { Traducir.clave.borrar(); ajustes(); avisar('Clave quitada de este móvil'); };
 }
 
 /* ---------- Lugares ---------- */
 function lugares() {
-  vista.innerHTML = `<h2>¿Dónde estás?</h2><button class="pri" id="gps">Detectar dónde estoy</button><p class="s" style="margin-top:8px">Usa el GPS del móvil. Funciona sin internet y tu posición no se envía a nadie.</p><div id="cerca" role="status"></div>`
+  vista.innerHTML = `<h2>Lugares</h2><p>Toca uno para ver su historia, qué buscar y qué nombres verás escritos.</p><button class="pri" id="gps">Detectar dónde estoy</button><p class="s" style="margin-top:8px">Usa el GPS del móvil. Funciona sin internet y tu posición no se envía a nadie.</p><div id="cerca" role="status"></div>`
     + ['Luxor', 'Asuán', 'El Cairo', 'Alejandría'].map(c => `<h3>${c}</h3><ul class="lista">${LUGARES.filter(l => l.ciudad === c).map(l => `<li><a href="#lugar/${l.id}"><strong>${esc(l.n)}</strong><br><span class="s">${esc(l.res)}</span></a></li>`).join('')}</ul>`).join('')
     + `<h3>Cómo construían los egipcios</h3><ul class="lista">${COMO_CONSTRUIAN.map(([t, d]) => `<li><details><summary><strong>${esc(t)}</strong></summary><p>${esc(d)}</p></details></li>`).join('')}</ul>
-    <h3>Artículos para leer sin internet</h3><p class="s" id="nb"></p><button id="ba">Descargar los artículos de todos los lugares</button>`;
+    <h3>Artículos para leer sin internet</h3><p class="s" id="nb"></p><button id="ba">Descargar los artículos de lugares, reyes y dioses</button>`;
   $('#gps').onclick = detectar; $('#ba').onclick = bajarTodo; contarArticulos();
 }
 const distancia = (a, b, c, d) => { const r = Math.PI / 180, x = (d - b) * r * Math.cos((a + c) / 2 * r), y = (c - a) * r; return 6371 * Math.hypot(x, y); };
@@ -283,13 +338,26 @@ function detectar() {
 function lugar(id) {
   const l = LUGARES.find(x => x.id === id); if (!l) return lugares();
   const f = l.b.map(n => TODO.find(x => x.n === n)).filter(Boolean), h = HISTORIA[id];
-  vista.innerHTML = `<p><a class="boton" href="#lugares">Todos los lugares</a></p><h2>${esc(l.n)}</h2><p>${esc(l.res)}</p>
+  vista.innerHTML = `<p><a class="boton" href="#lugares">Todos los lugares</a></p><h2>${esc(l.n)}</h2><p>${esc(l.res)}</p><p><button id="aqui"></button></p>
   <section class="historia"><h3>Quién lo construyó</h3><p>${esc(h.quien)}</p><h3>Cuándo</h3><p>${esc(h.cuando)}</p><h3>Cómo</h3><p>${esc(h.como)}</p>
   <details><summary><strong>Su historia paso a paso</strong></summary><dl>${h.t.map(([a, b]) => `<dt>${esc(a)}</dt><dd>${esc(b)}</dd>`).join('')}</dl></details>
   <p><strong>Un detalle:</strong> ${esc(h.dato)}</p></section>
   <h3>Saber más</h3><div class="fila"><a class="boton pri" href="#saber/${id}">Preguntar sobre este lugar</a><button id="wi">Leer el artículo de Wikipedia</button></div><div id="art"></div>
   <h3>Qué buscar</h3><ul>${l.mirar.map(m => `<li>${esc(m)}</li>`).join('')}</ul><h3>Lo que verás escrito</h3>${f.map(x => ficha(x)).join('')}<button class="pri" id="d">Guardar una duda de aquí</button>`;
   $('#d').onclick = () => { borrador = { lugar: l.id }; location.hash = 'nueva'; };
+  $('#wi').onclick = () => verArticulos(id);
+  const aqui = $('#aqui'), marca = () => { aqui.disabled = lugarReciente === id; aqui.textContent = aqui.disabled ? 'Has marcado que estás aquí' : 'Estoy aquí ahora'; }; marca();
+  aqui.onclick = () => { ponerLugar(id); marca(); avisar('Anotado. Al leer signos, saldrá antes lo que suele verse aquí.'); };
+}
+
+/* ---------- Ficha larga de un rey o un dios ---------- */
+function quien(id) {
+  const x = Object.hasOwn(PERSONAJES, id) ? PERSONAJES[id] : null; if (!x) return location.replace('#libro');
+  const donde = LUGARES.filter(l => l.b.includes(x.n) || x.l?.includes(l.id));
+  vista.innerHTML = `<p><a class="boton" href="#libro">Todos los reyes y dioses</a></p>${ficha(x, null, true)}
+  <section class="historia">${BIO[x.n].s.map(([t, p]) => `<h3>${esc(t)}</h3><p>${esc(p)}</p>`).join('')}</section>
+  ${donde.length ? `<h3>Lugares de la app relacionados</h3><ul class="lista">${donde.map(l => `<li><a href="#lugar/${l.id}"><strong>${esc(l.n)}</strong></a></li>`).join('')}</ul>` : ''}
+  <h3>Saber más</h3><div class="fila"><a class="boton pri" href="#saber/${id}">Preguntar con internet</a><button id="wi">Leer el artículo de Wikipedia</button></div><div id="art"></div>`;
   $('#wi').onclick = () => verArticulos(id);
 }
 
@@ -307,14 +375,14 @@ function articulo(o) {
   return `<article class="res"><h3>${esc(o.titulo)}</h3>${parr(intro)}${s.map(([t, c]) => `<details><summary><strong>${esc(t)}</strong></summary>${parr(c)}</details>`).join('')}<p class="s">Fuente: Wikipedia en español, artículo «${esc(o.titulo)}», licencia CC BY-SA. Copia del ${new Date(o.fecha).toLocaleDateString('es')}.</p></article>`;
 }
 async function verArticulos(id) {
-  const art = $('#art'), b = $('#wi'), hay = await guardados().catch(() => []), faltan = HISTORIA[id].wiki.filter(t => !hay.includes('wiki:' + t));
-  const red = faltan.length > 0 && await permisoRed('Se descargará de Wikipedia el artículo de este lugar. Es gratis, ocupa muy poco y queda guardado.');
-  if (faltan.length === HISTORIA[id].wiki.length && !red) return; b.disabled = true; art.innerHTML = '<p>Cargando...</p>';
-  const l = await Promise.all(HISTORIA[id].wiki.map(async t => { const g = await leerTexto('wiki:' + t).catch(() => null); if (g) return g; if (!red) return null; try { return await bajar(t); } catch { return null; } }));
+  const wiki = tema(id).wiki, art = $('#art'), b = $('#wi'), hay = await guardados().catch(() => []), faltan = wiki.filter(t => !hay.includes('wiki:' + t));
+  const red = faltan.length > 0 && await permisoRed('Se descargará de Wikipedia el artículo sobre este tema. Es gratis, ocupa muy poco y queda guardado.');
+  if (faltan.length === wiki.length && !red) return; b.disabled = true; art.innerHTML = '<p>Cargando...</p>';
+  const l = await Promise.all(wiki.map(async t => { const g = await leerTexto('wiki:' + t).catch(() => null); if (g) return g; if (!red) return null; try { return await bajar(t); } catch { return null; } }));
   b.disabled = false; const ok = l.filter(Boolean);
-  art.innerHTML = ok.map(articulo).join('') + (ok.length < l.length ? '<p class="baja">Falta algún artículo que no está descargado en el móvil.</p>' : '');
+  art.innerHTML = ok.map(articulo).join('') + (ok.length < l.length ? `<p class="baja">${red ? 'No se ha podido descargar todo. Prueba otra vez con mejor conexión.' : 'Falta algún artículo que no está descargado en el móvil.'}</p>` : '');
 }
-const ARTICULOS = [...new Set(Object.values(HISTORIA).flatMap(h => h.wiki))];
+const ARTICULOS = [...new Set([...Object.values(HISTORIA).flatMap(h => h.wiki), ...Object.values(BIO).map(b => b.wiki)])];
 const guardados = async () => (await op('readonly', s => s.getAllKeys(), 'textos')).filter(k => ARTICULOS.includes(k.slice(5)));
 async function contarArticulos() { try { const n = (await guardados()).length, e = $('#nb'); if (!e) return; e.textContent = n === ARTICULOS.length ? 'Los tienes todos guardados en el móvil.' : `Tienes ${n} de ${ARTICULOS.length}. Descárgalos con wifi antes de salir: ocupan muy poco.`; $('#ba').hidden = n === ARTICULOS.length; } catch { } }
 async function bajarTodo() {
@@ -322,56 +390,66 @@ async function bajarTodo() {
   const b = $('#ba'); b.disabled = true; let mal = 0;
   const hay = (await guardados().catch(() => [])).map(k => k.slice(5)), faltan = ARTICULOS.filter(t => !hay.includes(t));
   for (const [i, t] of faltan.entries()) { b.textContent = `Descargando ${i + 1} de ${faltan.length}...`; try { await bajar(t); } catch { mal++; if (!navigator.onLine) break; } }
-  navigator.storage?.persist?.(); b.disabled = false; b.textContent = 'Descargar los que faltan'; await contarArticulos(); if (b.isConnected) avisar(mal ? 'Faltan artículos. Prueba con mejor conexión.' : 'Artículos guardados');
+  navigator.storage?.persist?.(); b.disabled = false; b.textContent = 'Descargar los que faltan'; await contarArticulos(); avisar(mal ? 'Faltan artículos. Prueba con mejor conexión.' : 'Artículos guardados');
 }
 
 /* ---------- Preguntar sobre un lugar con internet ---------- */
 const PREGUNTAS = ['Cuéntame cómo se construyó, con más detalle', '¿Qué es lo que no me puedo perder y por qué?', '¿Qué pasaba aquí en la antigüedad?', '¿Qué misterios o debates hay sobre este lugar?', 'Hazme un recorrido paso a paso desde la entrada'];
+const PREGUNTAS_REY = ['Cuéntame su vida con más detalle', '¿Qué fue lo más importante que hizo y por qué?', '¿Cómo murió y qué se sabe de su momia?', '¿Qué debaten hoy los egiptólogos sobre este reinado?', '¿Qué monumentos suyos puedo ver en Asuán, Luxor, El Cairo y Alejandría?'];
+const PREGUNTAS_DIOS = ['Cuéntame sus mitos principales con detalle', '¿Cómo lo distingo de otros dioses parecidos en las paredes?', '¿Cómo era una fiesta en su honor?', '¿Cómo cambió su culto con los siglos?', '¿Dónde están sus mejores imágenes en Asuán, Luxor, El Cairo y Alejandría?'];
 const fichaTexto = l => { const h = HISTORIA[l.id]; return `Lugar: ${l.n} (${l.ciudad}).\nQuién: ${h.quien}\nCuándo: ${h.cuando}\nCómo: ${h.como}\nHistoria: ${h.t.map(x => x.join(': ')).join(' ')}`; };
 async function saber(id) {
-  const l = LUGARES.find(x => x.id === id); if (!l) return location.replace('#lugares');
+  const l = tema(id); if (!l) return location.replace('#lugares');
   const g = await leerTexto('ia:' + id).catch(() => null) || { id: 'ia:' + id, r: [] }; if (location.hash !== '#saber/' + id) return;
   const conClave = !!Traducir.clave.leer();
-  vista.innerHTML = `<p><a class="boton" href="#lugar/${id}">Volver</a></p><h2>Preguntar sobre ${esc(l.n)}</h2><p class="s">Estés donde estés, con internet. Elige una pregunta o escribe la tuya.</p>
-  <div class="ideas">${PREGUNTAS.map(p => `<button>${esc(p)}</button>`).join('')}</div>
-  <label for="pq">Tu pregunta</label><textarea id="pq" rows="3" placeholder="¿Qué significa la estatua de la entrada?"></textarea>
+  vista.innerHTML = `<p><a class="boton" href="#${l.volver}">Volver</a></p><h2>Preguntar sobre ${esc(l.n)}</h2><p class="s">Estés donde estés, con internet. Elige una pregunta o escribe la tuya.</p>
+  <div class="ideas">${l.preguntas.map(p => `<button>${esc(p)}</button>`).join('')}</div>
+  <label for="pq">Tu pregunta</label><textarea id="pq" rows="3" placeholder="Escribe aquí lo que quieras saber"></textarea>
   <div class="fila">${conClave ? '<button class="pri" id="ya">Preguntar ahora</button><button id="no" hidden>Cancelar</button>' : ''}<button id="co" class="${conClave ? '' : 'pri'}">Preguntar en mi app de IA</button></div>
-  <p class="s">${conClave ? 'Se envía a Claude con tu clave. Suele costar unos céntimos.' : 'Para ver la respuesta aquí dentro hace falta una clave propia, que es de pago. </p><p><a class="boton" href="#ajustes">Configurar la clave</a>'}</p>
+  <p class="s">${conClave ? 'Se envía a Claude con tu clave. Suele costar unos céntimos. Mientras responde, no salgas de esta pantalla ni cambies de app.' : 'Para ver la respuesta aquí dentro hace falta una clave propia, que es de pago. </p><p><a class="boton" href="#ajustes">Configurar la clave</a>'}</p>
   <p id="est" role="status"></p><section id="sal"></section><div id="ant"></div>`;
   const pq = $('#pq'), est = $('#est'), sal = $('#sal');
   const anteriores = () => { $('#ant').innerHTML = g.r.length ? `<h3>Respuestas guardadas</h3><ul class="lista">${g.r.map((x, i) => `<li><details><summary><strong>${esc(x.p)}</strong></summary>${formato(x.t)}<button data-q="${i}">Borrar esta respuesta</button></details></li>`).join('')}</ul>` : ''; }; anteriores();
-  $('#ant').onclick = async e => { const b = e.target.closest('[data-q]'); if (!b) return; g.r.splice(+b.dataset.q, 1); try { await guardarTexto(g); } catch { } anteriores(); };
+  $('#ant').onclick = async e => { const b = e.target.closest('[data-q]'); if (!b || !confirm('¿Borrar esta respuesta? No se puede deshacer.')) return; g.r.splice(+b.dataset.q, 1); try { await guardarTexto(g); } catch { } anteriores(); };
   $('.ideas').onclick = e => { const b = e.target.closest('button'); if (b) { pq.value = b.textContent; pq.scrollIntoView({ block: 'center' }); } };
   const lista = () => { const p = pq.value.trim(); if (!p) avisar('Elige o escribe una pregunta'); return p; };
-  $('#co').onclick = () => { const p = lista(); if (p) compartir({}, `Estoy visitando un lugar de Egipto y quiero saber más.\n${fichaTexto(l)}\n\nPregunta: ${p}\nResponde en español claro, distingue lo demostrado de lo que se discute y no inventes nada.`); };
+  $('#co').onclick = () => { const p = lista(); if (p) compartir({}, `Estoy visitando Egipto y quiero saber más.\n${l.texto}\n\nPregunta: ${p}\nResponde en español claro, distingue lo demostrado de lo que se discute y no inventes nada.`); };
   if (!conClave) return;
   $('#ya').onclick = async () => {
-    const p = lista(); if (!p) return; if (!navigator.onLine) return est.innerHTML = '<span class="baja">Ahora no tienes internet. La ficha del lugar y lo guardado sí se pueden leer.</span>';
+    const p = lista(); if (!p) return; if (!navigator.onLine) return est.innerHTML = '<span class="baja">Ahora no tienes internet. La ficha y lo guardado sí se pueden leer.</span>';
     if (!await permisoRed('Se enviará tu pregunta a Claude. Se paga con tu clave.')) return;
     const ya = $('#ya'), no = $('#no'), ctl = enCurso = new AbortController(); ya.disabled = true; no.hidden = false; no.onclick = () => ctl.abort(); sal.innerHTML = ''; est.textContent = 'Preparando la respuesta...';
     try {
-      const r = await Traducir.lugar({ texto: `${fichaTexto(l)}\n\nPregunta del visitante: ${p}`, señal: ctl.signal, alTexto: t => { est.textContent = 'Escribiendo la respuesta...'; sal.innerHTML = formato(t); } });
+      const r = await Traducir.lugar({ texto: `${l.texto}\n\nPregunta del visitante: ${p}`, señal: ctl.signal, alTexto: t => { est.textContent = 'Escribiendo la respuesta...'; sal.innerHTML = formato(t); } });
       sal.innerHTML = formato(r.texto) + '<p class="s">La IA puede equivocarse, sobre todo en fechas y detalles.</p>'; est.textContent = `Coste aproximado: ${r.coste.toFixed(2).replace('.', ',')} $.${r.cortado ? ' La respuesta era muy larga y está cortada.' : ''}`;
-      g.r.unshift({ p, t: r.texto }); try { await guardarTexto(g); est.textContent += ' Guardada para verla sin internet.'; } catch { est.textContent += ' No se ha podido guardar.'; }
+      g.r.unshift({ p, t: r.texto }); anteriores(); try { await guardarTexto(g); est.textContent += ' Guardada para verla sin internet.'; } catch { est.textContent += ' No se ha podido guardar.'; }
     } catch (e) { est.innerHTML = e.cancelado ? 'Cancelado.' : `<span class="baja">${esc(e.message)}</span>`; }
     finally { ya.disabled = false; no.hidden = true; if (enCurso === ctl) enCurso = null; }
   };
 }
 /* ---------- Consultar ---------- */
+let busca = '';
+const personas = l => `<ul class="lista">${l.map(x => `<li><a href="#quien/${slug(x.n)}"><strong>${esc(x.n)}</strong><br><span class="s">${esc(x.h)}</span></a></li>`).join('')}</ul>`;
 function libro() {
-  vista.innerHTML = `<h2>Consultar</h2><label for="b">Buscar rey, dios, templo, frase o significado</label><input id="b" type="search" placeholder="Ramsés, vida, cocodrilo..."><div id="r"></div>
+  vista.innerHTML = `<h2>Consultar</h2><label for="b">Buscar rey, dios, templo, frase o significado</label><input id="b" type="search" placeholder="Ramsés, vida, cocodrilo..." value="${esc(busca)}"><div id="r"></div>
   <div id="ind"><h3>Aprende a leer en cinco minutos</h3><ul class="lista">${GUIA.map(([t, d]) => `<li><details><summary><strong>${esc(t)}</strong></summary><p>${esc(d)}</p></details></li>`).join('')}</ul>
-  ${[['Reyes y reinas', REYES], ['Dioses', DIOSES], ['Frases', FRASES]].map(([t, l]) => `<h3>${t}</h3><ul class="lista">${l.map(x => `<li><details><summary><strong>${esc(x.n)}</strong></summary>${ficha(x)}</details></li>`).join('')}</ul>`).join('')}
+  ${[['Reyes y reinas', REYES], ['Dioses', DIOSES]].map(([t, l]) => `<h3>${t}</h3>${personas(l)}`).join('')}
+  <h3>Frases</h3><ul class="lista">${FRASES.map(x => `<li><details><summary><strong>${esc(x.n)}</strong></summary>${ficha(x)}</details></li>`).join('')}</ul>
   <h3>Traducir con internet</h3><p><a class="boton" href="#ajustes">Configurar la traducción dentro de la app</a></p>
   <h3>Antes de viajar</h3><p><a class="boton" href="#prueba">Comprobar que todo funciona</a></p></div>`;
-  $('#b').oninput = e => {
-    const q = norm(e.target.value.trim()); $('#ind').hidden = !!q;
+  $('#b').oninput = e => { busca = e.target.value; mirar(); };
+  const mirar = () => {
+    const q = norm(busca.trim()); $('#ind').hidden = !!q;
     if (!q) return $('#r').innerHTML = '';
     const a = TODO.filter(x => norm([x.n, x.tr, x.h, x.v, x.son].join(' ')).includes(q)).slice(0, 25);
     const s = SIGNOS.filter(x => norm([x.ve, x.sig, x.son, x.c].join(' ')).includes(q)).slice(0, 20);
-    const g = LUGARES.filter(x => norm([x.n, x.ciudad, x.res, HISTORIA[x.id].quien].join(' ')).includes(q)).slice(0, 8);
-    $('#r').innerHTML = (g.length ? '<ul class="lista">' + g.map(x => `<li><a href="#lugar/${x.id}"><strong>${esc(x.n)}</strong><br><span class="s">${esc(x.res)}</span></a></li>`).join('') + '</ul>' : '') + a.map(x => ficha(x)).join('') + s.map(x => `<p><span class="j g">${car(x.c)}</span> <strong>${esc(x.ve)}</strong>. ${esc(x.sig)}</p>`).join('') || '<p>Nada con ese nombre.</p>';
+    const g = LUGARES.filter(x => norm(x.n + ' ' + x.ciudad).includes(q)), otros = LUGARES.filter(x => !g.includes(x) && norm([x.res, ...x.mirar, fichaTexto(x), HISTORIA[x.id].dato].join(' ')).includes(q)).slice(0, 8);
+    const citados = [...REYES, ...DIOSES].filter(x => !a.includes(x) && norm(BIO[x.n].s.map(p => p[1]).join(' ')).includes(q)).slice(0, 12);
+    const enlaces = l => '<ul class="lista">' + l.map(x => `<li><a href="#lugar/${x.id}"><strong>${esc(x.n)}</strong><br><span class="s">${esc(x.res)}</span></a></li>`).join('') + '</ul>';
+    const guia = [...GUIA, ...COMO_CONSTRUIAN].filter(x => norm(x.join(' ')).includes(q));
+    $('#r').innerHTML = (g.length ? enlaces(g) : '') + a.map(x => ficha(x)).join('') + s.map(x => `<p><span class="j g">${car(x.c)}</span> <strong>${esc(x.ve)}</strong>. ${esc(x.sig)}</p>`).join('') + (citados.length ? '<h3>Reyes y dioses donde se menciona</h3>' + personas(citados) : '') + (otros.length ? '<h3>Lugares donde se menciona</h3>' + enlaces(otros) : '') + (guia.length ? '<h3>En las explicaciones</h3>' + guia.map(([t, d]) => `<p><strong>${esc(t)}</strong><br>${esc(d)}</p>`).join('') : '') || '<p>No he encontrado nada. Prueba con otra palabra.</p>';
   };
+  if (busca) mirar();
 }
 
 /* ---------- Dudas (se guardan solo en el móvil) ---------- */
@@ -409,8 +487,9 @@ function nueva() {
   $('#lu').onchange = e => borrador.lugar = e.target.value; $('#no').oninput = e => borrador.nota = e.target.value;
   $('#gu').onclick = async () => {
     if (!borrador.foto && !borrador.nota && !borrador.signos) return avisar('Añade una foto o una nota');
+    $('#gu').disabled = true;
     try { const id = Date.now(); await op('readwrite', s => s.put({ ...borrador, id })); borrador = {}; navigator.storage?.persist?.(); contar(); avisar('Guardada en el móvil'); location.hash = 'duda/' + id; }
-    catch { avisar('No se ha podido guardar. Revisa si queda espacio en el móvil.'); }
+    catch { avisar('No se ha podido guardar. Revisa si queda espacio en el móvil.'); if ($('#gu')) $('#gu').disabled = false; }
   };
 }
 async function reducir(f) {
@@ -433,7 +512,7 @@ async function duda(id) {
   $('#cp').onclick = async () => avisar(await copiar(d) ? 'Pregunta copiada' : 'El móvil no ha dejado copiar');
   $('#co').onclick = () => compartir(d);
   if (d.foto) $('#tr').onclick = () => { trabajo = { ...d }; location.hash = 'traduccion'; };
-  $('#gr').onclick = async () => { try { d.respuesta = $('#re').value.trim(); await op('readwrite', s => s.put(d)); contar(); avisar('Respuesta guardada'); } catch { avisar('No se ha podido guardar'); } };
+  $('#gr').onclick = async () => { try { d.respuesta = $('#re').value.trim(); await op('readwrite', s => s.put(d)); contar(); avisar(d.respuesta ? 'Respuesta guardada' : 'Sin respuesta: la duda sigue pendiente'); } catch { avisar('No se ha podido guardar'); } };
   $('#bo').onclick = async () => { if (confirm('¿Borrar esta duda y su foto? No se puede deshacer.')) { await op('readwrite', s => s.delete(d.id)); contar(); location.hash = 'dudas'; } };
 }
 
@@ -447,21 +526,26 @@ async function prueba() {
   try { await todas(); guarda = true; } catch { }
   if (location.hash !== '#prueba') return;
   const li = (ok, si, no) => `<li style="padding:12px 0" class="${ok ? 'alta' : 'baja'}">${ok ? 'Bien: ' + si : 'Falta: ' + no}</li>`;
-  vista.innerHTML = `<h2>Comprobación antes de viajar</h2><ul class="lista">${li(copia, 'la app está guardada para usarla sin internet', 'todavía no está guardada en el móvil. Con internet, cierra la app y vuelve a abrirla.')}${li(fuente, 'tu móvil dibuja los jeroglíficos', 'tu móvil no dibuja los jeroglíficos y necesitas añadir una fuente.')}${li(guarda, 'puedes guardar dudas y fotos', 'no se pueden guardar dudas. No uses el modo incógnito.')}</ul><p>Tienes que ver aquí un sol, un halcón, un anj y un escarabajo:</p><p class="j g">${jer('N5 G5 S34 L1')}</p><p>Prueba final: activa el modo avión, cierra la app y ábrela de nuevo.</p>`;
+  vista.innerHTML = `<h2>Comprobación antes de viajar</h2><ul class="lista">${li(copia, 'la app está guardada para usarla sin internet', 'todavía no está guardada en el móvil. Con internet, cierra la app y vuelve a abrirla.')}${li(fuente, 'tu móvil dibuja los jeroglíficos', 'tu móvil no dibuja los jeroglíficos . Pide ayuda antes de viajar: hay que añadir una fuente a la app.')}${li(guarda, 'puedes guardar dudas y fotos', 'no se pueden guardar dudas. No uses el modo incógnito.')}</ul><p>Tienes que ver aquí un sol, un halcón, una cruz con asa y un escarabajo:</p><p class="j g">${jer('N5 G5 S34 L1')}</p><p>Prueba final: activa el modo avión, cierra la app y ábrela de nuevo.</p><p class="s">Versión de la app: ${VERSION_APP}</p>`;
 }
 
 /* ---------- Navegación ---------- */
-const RUTAS = { saber, leer, foto, traduccion, ajustes, resultado, lugares, lugar, libro, dudas, nueva, duda, prueba };
+const RUTAS = { quien, saber, leer, foto, traduccion, ajustes, resultado, lugares, lugar, libro, dudas, nueva, duda, prueba };
+// Al volver a una lista larga, se queda donde estabas.
+const altura = {}; let antes = ''; history.scrollRestoration = 'manual';
+$('nav').onclick = e => { const h = e.target.closest('a')?.getAttribute('href'); if (!h) return; if (h === location.hash) scrollTo(0, 0); else altura[h] = 0; };
 function ir() {
+  altura[antes] = scrollY; antes = location.hash;
   enCurso?.abort(); cerrarAviso?.(false);
   urls.forEach(u => URL.revokeObjectURL(u)); urls = [];
-  const [r, a] = location.hash.slice(1).split('/'), f = RUTAS[r] ? r : 'leer';
-  const tab = { saber: 'lugares', foto: 'leer', traduccion: 'leer', ajustes: 'libro', resultado: 'leer', lugar: 'lugares', nueva: 'dudas', duda: 'dudas', prueba: 'libro' }[f] || f;
+  const [r, a] = location.hash.slice(1).split('/'), f = Object.hasOwn(RUTAS, r) ? r : 'leer';
+  const tab = { quien: 'libro', saber: Object.hasOwn(PERSONAJES, a) ? 'libro' : 'lugares', foto: 'leer', traduccion: 'leer', ajustes: 'libro', resultado: 'leer', lugar: 'lugares', nueva: 'dudas', duda: 'dudas', prueba: 'libro' }[f] || f;
   document.querySelectorAll('nav a').forEach(x => x.getAttribute('href') === '#' + tab ? x.setAttribute('aria-current', 'page') : x.removeAttribute('aria-current'));
   scrollTo(0, 0);
   (async () => RUTAS[f](a))().catch(() => { vista.innerHTML = '<p>No he podido abrir esta pantalla. Cierra la app y vuelve a abrirla. Si no estás en modo incógnito y sigue pasando, puede que falte espacio en el móvil.</p><p><a class="boton" href="#leer">Ir al inicio</a></p>'; });
+  if (f === 'lugares' || f === 'libro') scrollTo(0, altura[location.hash] || 0);
 }
-const red = () => $('#red').textContent = navigator.onLine ? 'Con red' : 'Sin internet';
+const red = () => $('#red').textContent = navigator.onLine ? 'Con conexión' : 'Sin conexión';
 addEventListener('hashchange', ir); addEventListener('online', red); addEventListener('offline', red);
 red(); contar(); ir();
 if ('serviceWorker' in navigator) navigator.serviceWorker.getRegistration().then(r => r?.active || navigator.serviceWorker.register('sw.js')).catch(() => {});
