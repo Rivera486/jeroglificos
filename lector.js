@@ -88,7 +88,8 @@ const Lector = (() => {
     cargar(); const { g, W, H, kx, ky } = gris(img, r, 420), N = piramide(g, W, H), nc = red.nc, w1 = W + 1, E = new Float64Array(w1 * (H + 1)), m = new Float32Array(W * H);
     for (let p = 0; p < E.length; p++) { let s = 0; for (let k = 0; k < O; k++) s += N[0].I[p * O + k]; E[p] = s; }
     for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const p = j * w1 + i; m[j * W + i] = E[p + w1 + 1] - E[p + 1] - E[p + w1] + E[p]; }
-    const o = Float32Array.from(m).sort(), piso = o[Math.floor(o.length * PISO)], techo = o[Math.floor(o.length * .97)]; if (techo < 5) return []; // pared lisa o cielo
+    const o = Float32Array.from(m).sort(), pico = o[Math.floor(o.length * .995)]; let piso = o[Math.floor(o.length * PISO)], techo = o[Math.floor(o.length * .97)]; if (techo < 5 && pico > 15) techo = pico * .4; // pocos signos y mucha pared lisa
+    if (techo < 5) return []; // pared lisa o cielo
     for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const p = (j + 1) * w1 + i + 1; E[p] = Math.min(techo, Math.max(0, m[j * W + i] - piso)) + E[p - 1] + E[p - w1] - E[p - w1 - 1]; }
     const S = (x0, y0, x1, y1) => E[y1 * w1 + x1] - E[y0 * w1 + x1] - E[y1 * w1 + x0] + E[y0 * w1 + x0], total = S(0, 0, W, H) || 1, memo = new Map(); let vistos = 0;
     const ajusta = q => { let [x0, y0, x1, y1] = q; const t = S(...q), ux = t * .22 / (x1 - x0), uy = t * .22 / (y1 - y0); while (x1 - x0 > 8 && S(x0, y0, x0 + 1, y1) < ux) x0++; while (x1 - x0 > 8 && S(x1 - 1, y0, x1, y1) < ux) x1--; while (y1 - y0 > 6 && S(x0, y0, x1, y0 + 1) < uy) y0++; while (y1 - y0 > 6 && S(x0, y1 - 1, x1, y1) < uy) y1--; return [x0, y0, x1, y1]; };
@@ -117,7 +118,7 @@ const Lector = (() => {
   function signo(img, r) {
     cargar(); const m = Math.max(r.w, r.h) * .35, x = Math.max(0, r.x - m), y = Math.max(0, r.y - m), z = { x, y, w: Math.min(img.width, r.x + r.w + m) - x, h: Math.min(img.height, r.y + r.h + m) - y };
     const { g, W, H, kx, ky } = gris(img, z, 260), N = piramide(g, W, H), n = red.nc - 1, p = new Float64Array(n), q = { x: (r.x - x) / kx, y: (r.y - y) / ky, w: r.w / kx, h: r.h / ky };
-    for (const [dx, dy, e] of [[0, 0, 1], [.05, 0, 1], [-.05, 0, 1], [0, .05, 1], [0, -.05, 1], [0, 0, 1.1], [0, 0, .92]]) { const s = prob(N, q.x + dx * q.w + q.w * (1 - e) / 2, q.y + dy * q.h + q.h * (1 - e) / 2, q.w * e, q.h * e); let t = 0; for (let k = 0; k < n; k++) t += s[k]; for (let k = 0; k < n; k++) p[k] += s[k] / t / 7; }
+    for (const [dx, dy, e] of [[0, 0, 1], [.05, 0, 1], [-.05, 0, 1], [0, .05, 1], [0, -.05, 1], [0, 0, 1.1], [0, 0, .92]]) { const s = prob(N, q.x + dx * q.w + q.w * (1 - e) / 2, q.y + dy * q.h + q.h * (1 - e) / 2, q.w * e, q.h * e); let t = 0; for (let k = 0; k < n; k++) t += s[k]; for (let k = 0; k < n; k++) p[k] += s[k] / (t || 1) / 7; }
     const viejo = Reconocer.buscar(img, r, 999), de = Object.fromEntries(viejo.map(s => [s.c, s.p])), mx = viejo[0]?.p || 0; if (!viejo.length) return [];
     const l = red.signos.map((c, k) => [c, Math.log(p[k] + .003) + 14 * ((de[c] ?? 0) - mx)]).sort((a, b) => b[1] - a[1]), t = l.reduce((s, a) => s + Math.exp(a[1] - l[0][1]), 0);
     return l.map(([c, s]) => ({ c, p: Math.exp(s - l[0][1]) / t }));
