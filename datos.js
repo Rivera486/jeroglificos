@@ -337,18 +337,21 @@ window.VIAJE = [
 
 // Día libre: tiempos orientativos. Horarios y precios de adulto extranjero, mirados el 26 de diciembre de 2026.
 window.DIA_LIBRE = {
-  saqqara: 'Visita: 3 o 4 horas; con Dahshur y Menfis, casi todo el día. Ir: 1 hora o más en coche desde el centro. Abre de 8:00 a 16:00. Entrada: 600 libras, o 1.400 con las tumbas principales.',
-  civilizacion: 'Visita: 1 hora y media o 2. Ir: unos 20 o 30 minutos en coche desde el centro. Abre de 9:00 a 17:00; última entrada a las 16:00. Entrada: 550 libras.',
-  ciudadela: 'Visita: unas 2 horas. Ir: unos 20 o 30 minutos en coche desde el centro. Abre de 8:00 a 17:00; llega antes de las 16:00. Entrada: 550 libras.',
-  jalili: 'Visita: 1 o 2 horas; una más si paseas por la calle al-Muizz. Ir: unos 15 o 30 minutos en coche desde el centro. Pasear es gratis; los monumentos se pagan.',
-  tahrir: 'Visita: 2 o 3 horas. Está en el mismo centro. Abre de 8:00 a 17:00; última entrada a las 16:00. Entrada: 550 libras.'
+  saqqara: 'Visita: 3 o 4 horas; con Dahshur y Menfis, casi todo el día. Desde vuestro hotel: unos 31 km, entre 45 minutos y 1 hora y cuarto en coche. Abre de 8:00 a 16:00. Entrada por persona: unos 10,50 € (600 libras egipcias), o unos 24,50 € (1.400) con las tumbas principales.',
+  civilizacion: 'Visita: 1 hora y media o 2. Desde vuestro hotel: unos 10 km, entre 20 y 35 minutos en coche. Abre de 9:00 a 17:00; última entrada a las 16:00. Entrada por persona: unos 9,50 € (550 libras egipcias).',
+  ciudadela: 'Visita: unas 2 horas. Desde vuestro hotel: unos 7 km, entre 15 y 30 minutos en coche. Abre de 8:00 a 17:00; llega antes de las 16:00. Entrada por persona: unos 9,50 € (550 libras egipcias).',
+  jalili: 'Visita: 1 o 2 horas; una más si paseas por la calle al-Muizz. Desde vuestro hotel: unos 6 km, entre 15 y 30 minutos en coche. Pasear es gratis; los monumentos se pagan.',
+  tahrir: 'Visita: 2 o 3 horas. Desde vuestro hotel: 1 km, unos 15 minutos andando. Abre de 8:00 a 17:00; última entrada a las 16:00. Entrada por persona: unos 9,50 € (550 libras egipcias).'
 };
+
+// Distancia por carretera desde el hotel. Sin nombre ni dirección: esta página es pública.
+window.DESDE_HOTEL = { saqqara: 'unos 31 km en coche', civilizacion: 'unos 10 km en coche', ciudadela: 'unos 7 km en coche', jalili: 'unos 6 km en coche', tahrir: '1 km andando, unos 15 minutos', 'p-calle': 'unos 6 km en coche, o 3,7 km andando (unos 50 minutos)' };
 
 // Palomares que se ven desde la calle al-Muizz. Fuentes: guías de viaje, Southworld y la Enciclopedia del Islam.
 window.PALOMAS = [
   { id: 'p-calle', n: 'Palomares de la calle al-Muizz', gps: [30.0495, 31.2608], punto: 'Calle al-Muizz',
     que: 'En las azoteas de El Cairo viejo hay torres de madera para criar palomas. Se llaman gheyya. Desde la calle al-Muizz se ven algunas, mirando hacia arriba, entre mezquitas de hace siglos.',
-    d: [['Tiempo', '1 hora o 1 hora y media, paseando.'], ['Cuándo ir', 'Hacia las 15:45. Lo mejor es la última hora de luz: el 6 de enero el sol se pone hacia las 17:10.'], ['Precio', 'Gratis. La calle está siempre abierta.'], ['Dónde', 'La calle va de la puerta Bab Zuweila, al sur, a Bab al-Futuh, al norte. Está junto a Jan el-Jalili: se hace en el mismo paseo. El mapa te lleva al complejo de Qalawun, más o menos en el centro.']],
+    d: [['Tiempo', '1 hora o 1 hora y media, paseando.'], ['Desde vuestro hotel', 'Unos 6 km en coche, entre 15 y 30 minutos. Andando son 3,7 km, unos 50 minutos.'], ['Cuándo ir', 'Hacia las 15:45. Lo mejor es la última hora de luz: el 6 de enero el sol se pone hacia las 17:10.'], ['Precio', 'Gratis. La calle está siempre abierta.'], ['Dónde', 'La calle va de la puerta Bab Zuweila, al sur, a Bab al-Futuh, al norte. Está junto a Jan el-Jalili: se hace en el mismo paseo. El mapa te lleva al complejo de Qalawun, más o menos en el centro.']],
     ver: [['Las torres', 'Un armazón de palos de madera que puede llegar a 7 u 8 metros sobre la azotea. Parece frágil y por eso llama la atención.'], ['Los colores', 'Muchas tienen vallas de listones pintadas de colores vivos, como azul y rojo, con dibujos geométricos.'], ['La red y las jaulas', 'Dentro hay jaulas alrededor y escaleras de mano. Una red hace de techo contra los depredadores y las bandadas rivales.'], ['Las bandadas', 'Al caer la tarde las palomas salen juntas, dan vueltas sobre los tejados y vuelven antes de que oscurezca.'], ['El dueño', 'Busca a alguien en lo alto moviendo una bandera, a veces roja, o un palo largo. Así llama a las palomas para que vuelvan. También se oyen silbidos.']],
     his: [['Hace unos mil años', 'En la época de los fatimíes, que fundaron El Cairo y esta calle, ya se usaban palomas como mensajeras y como animales de compañía.'], ['El correo del sultán', 'El sultán Baybars, que gobernó de 1260 a 1277, hizo de El Cairo un gran centro de palomas mensajeras. Los mensajes solo los abría el sultán.'], ['1.900 palomas en la Ciudadela', 'Un escritor de aquella época contó que en los palomares de la Ciudadela solía haber unas 1.900. Es la misma Ciudadela que podéis visitar ese día.'], ['El final del correo', 'Este correo se fue perdiendo en el siglo XV, pero la afición siguió.'], ['Hoy', 'Sigue siendo una pasión de barrio. Los criadores reconocen a sus palomas por el plumaje y compiten por atraer a las de otras bandadas. También se crían para vender y para comer.']] }
 ];

@@ -24,7 +24,7 @@ function tema(id) {
   return { n: x.n, wiki: [BIO[x.n].wiki], texto: `${x.tipo === 'dios' ? 'Dios o diosa' : 'Rey o reina'}: ${x.n}.\n${BIO[x.n].s.map(p => p.join(': ')).join('\n')}`, volver: 'quien/' + id, preguntas: x.tipo === 'dios' ? PREGUNTAS_DIOS : PREGUNTAS_REY };
 }
 const SIG = Object.fromEntries(SIGNOS.map(s => [s.c, s]));
-const VERSION_APP = '20'; // la misma que en sw.js
+const VERSION_APP = '21'; // la misma que en sw.js
 let sel = [], cat = 'todos', filtro = '';
 
 function avisar(t) { $('#aviso').textContent = t; clearTimeout(avisar.t); avisar.t = setTimeout(() => $('#aviso').textContent = '', 4500); }
@@ -541,7 +541,7 @@ function mapa(id, punto) {
   pararMapa?.(); const gps = pal ? [pal.gps] : HISTORIA[id].gps, nom = PUNTOS[id], i = puntoMapa = punto || 0, [lat, lon] = gps[i], n = pal ? pal.punto : nom ? nom[i] : corto(l);
   vista.innerHTML = `<div class="fila">${pal ? '<a class="boton" href="#palomas">Sobre los palomares</a>' : `<a class="boton" href="#lugar/${id}">Sobre este lugar</a><a class="boton" href="${rutaGuia(id)}">Lo mejor que ver</a>`}</div><h2>${esc(corto(l))}</h2>
   ${nom ? `<div class="cats">${nom.map((x, j) => `<button data-p="${j}" aria-pressed="${j === i}">${esc(x)}</button>`).join('')}</div>` : ''}
-  <div id="lejos" role="status"></div><button class="pri ancho" id="dy">Ver lo lejos que estoy</button>
+  ${DESDE_HOTEL[id] && !i ? `<p>Desde vuestro hotel: ${DESDE_HOTEL[id]}.</p>` : ''}<div id="lejos" role="status"></div><button class="pri ancho" id="dy">Ver lo lejos que estoy</button>
   <canvas id="mp" role="img" aria-label="Mapa de la zona de ${esc(n)}"></canvas>
   <div class="fila mandos"><button data-m="menos" aria-label="Alejar el mapa">−</button><button data-m="mas" aria-label="Acercar el mapa">+</button><button data-m="sitio">El sitio</button><button data-m="yo" hidden>Yo</button><button data-m="dos" hidden>Los dos</button></div>
   <p class="s">Mueve el mapa con un dedo y amplíalo con dos. El sitio está marcado en rojo y tú, en azul. Funciona sin internet y tu posición no se envía a nadie.</p>
@@ -645,7 +645,7 @@ function viaje() {
   const hoy = diaDeHoy();
   let nota = ''; try { nota = localStorage.notasViaje || ''; } catch { }
   vista.innerHTML = `<p><a class="boton" href="#inicio">Inicio</a></p><h2>Mi viaje</h2><p>Qué toca cada día. Toca un sitio para ver su historia y qué buscar. Funciona sin internet.</p><p class="s">El orden y las horas pueden cambiar: manda lo que diga el guía.</p>
-  ${VIAJE.map((x, i) => `<section class="res dia"${i === hoy ? ' id="hoy"' : ''}>${i === hoy ? '<p class="alta">Hoy</p>' : ''}<h3>${x.d} ${x.n}: ${esc(x.t)}</h3><ul>${x.p.map(p => `<li>${esc(p)}</li>`).join('')}</ul>${x.ojo ? `<p class="baja">${esc(x.ojo)}</p>` : ''}${x.v.length ? `<ul class="lista">${x.v.map(v => filaLugar(LUGARES.find(l => l.id === v), x.n === 6 ? DIA_LIBRE[v] : '', true)).join('')}</ul>` : ''}${x.n === 6 ? `<p class="s">Los tiempos son orientativos: el tráfico de El Cairo cambia mucho. Precios en libras egipcias, mirados el 26 de diciembre de 2026; pueden cambiar. Lleva tarjeta: muchas taquillas ya no aceptan efectivo.</p><div class="menu">${opcion('palomas', 'paloma', 'Palomares de la calle al-Muizz', 'Qué ver, historia y distancia')}</div>` : ''}</section>`).join('')}
+  ${VIAJE.map((x, i) => `<section class="res dia"${i === hoy ? ' id="hoy"' : ''}>${i === hoy ? '<p class="alta">Hoy</p>' : ''}<h3>${x.d} ${x.n}: ${esc(x.t)}</h3><ul>${x.p.map(p => `<li>${esc(p)}</li>`).join('')}</ul>${x.ojo ? `<p class="baja">${esc(x.ojo)}</p>` : ''}${x.v.length ? `<ul class="lista">${x.v.map(v => filaLugar(LUGARES.find(l => l.id === v), x.n === 6 ? DIA_LIBRE[v] : '', true)).join('')}</ul>` : ''}${x.n === 6 ? `<p class="s">Los kilómetros son por carretera desde vuestro hotel. Los tiempos son orientativos: el tráfico de El Cairo cambia mucho. Precios oficiales de adulto extranjero, mirados el 26 de diciembre de 2026; pueden cambiar. Un euro son unas 57 libras egipcias. Lleva tarjeta: muchas taquillas ya no aceptan efectivo.</p><div class="menu">${opcion('palomas', 'paloma', 'Palomares de la calle al-Muizz', 'Qué ver, historia y distancia')}</div>` : ''}</section>`).join('')}
   <label for="nv">Mis notas del viaje</label><textarea id="nv" rows="5" placeholder="Horas nuevas, teléfonos, qué preguntar al guía"></textarea><p class="s">Se guardan solas y solo en este móvil.</p>`;
   $('#nv').value = nota; $('#nv').oninput = e => { try { localStorage.notasViaje = e.target.value; } catch { avisar('No he podido guardar la nota'); } }; $('#nv').onchange = () => navigator.storage?.persist?.();
   if (hoy >= 0 && !altura['#viaje']) $('#hoy').scrollIntoView();
