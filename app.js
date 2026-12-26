@@ -11,30 +11,36 @@ const TODO = [...REYES, ...FRASES, ...DIOSES];
 // Hatshepsut es también el nombre de un lugar: en ese caso se añade "-persona".
 const slug = n => { const s = norm(n).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''); return LUGARES.some(l => l.id === s) ? s + '-persona' : s; };
 const PERSONAJES = Object.fromEntries([...REYES, ...DIOSES].filter(x => BIO[x.n]).map(x => [slug(x.n), x]));
+// Lo mejor de cada lugar, todo junto: las piezas del Gran Museo (museo.js) y las guías de los demás sitios (guias.js).
+// foto = su foto; tema = su nombre en #saber. Una guía puede usar la foto general del lugar poniendo foto: '<id del lugar>'.
+const PIEZAS = [...MUSEO.map(m => ({ ...m, lugar: 'museocairo', foto: 'gem-' + m.id, tema: 'gem-' + m.id })),
+  ...Object.entries(GUIAS).flatMap(([lugar, l]) => l.map(p => ({ ...p, lugar, id: `${lugar}-${p.id}`, foto: p.foto || `${lugar}-${p.id}`, tema: `${lugar}-${p.id}` })))];
+const piezasDe = lugar => PIEZAS.filter(p => p.lugar === lugar);
 // Un tema es un lugar, un rey o un dios: todo lo que tiene artículo y se puede preguntar.
 function tema(id) {
   const l = LUGARES.find(x => x.id === id); if (l) return { n: l.n, wiki: HISTORIA[id].wiki, texto: fichaTexto(l), volver: 'lugar/' + id, preguntas: PREGUNTAS };
+  const m = PIEZAS.find(p => p.tema === id); if (m) return { n: m.n, wiki: [], texto: textoPieza(m), volver: 'pieza/' + m.id, preguntas: m.lugar === 'museocairo' ? PREGUNTAS_PIEZA : PREGUNTAS_COSA };
   const x = Object.hasOwn(PERSONAJES, id) ? PERSONAJES[id] : null; if (!x) return null;
   return { n: x.n, wiki: [BIO[x.n].wiki], texto: `${x.tipo === 'dios' ? 'Dios o diosa' : 'Rey o reina'}: ${x.n}.\n${BIO[x.n].s.map(p => p.join(': ')).join('\n')}`, volver: 'quien/' + id, preguntas: x.tipo === 'dios' ? PREGUNTAS_DIOS : PREGUNTAS_REY };
 }
 const SIG = Object.fromEntries(SIGNOS.map(s => [s.c, s]));
-const VERSION_APP = '10'; // la misma que en sw.js
+const VERSION_APP = '18'; // la misma que en sw.js
 let sel = [], cat = 'todos', filtro = '';
 
 function avisar(t) { $('#aviso').textContent = t; clearTimeout(avisar.t); avisar.t = setTimeout(() => $('#aviso').textContent = '', 4500); }
 
 /* ---------- Internet solo con permiso: se pregunta dos veces, por si se pulsa sin querer ---------- */
 let cerrarAviso = null;
-function permisoRed(que) {
+function permisoRed(que, { titulo = '¿Quieres usar internet?', si = 'Sí, usar internet', no = 'No, seguir sin internet', alNo } = {}) {
   cerrarAviso?.(false);
   if (!navigator.onLine) { avisar('Ahora no tienes internet. Lo guardado en la app sigue funcionando.'); return Promise.resolve(false); }
   return new Promise(ok => {
     const d = document.createElement('dialog'), fin = v => { if (!d.isConnected) return; cerrarAviso = null; d.remove(); ok(v); }; cerrarAviso = fin;
     d.onclose = () => fin(false); // Android puede cerrarlo por su cuenta con el botón Atrás
     d.oncancel = e => { e.preventDefault(); fin(false); };
-    d.innerHTML = `<h2>¿Quieres usar internet?</h2><p>${esc(que)}</p><div class="opciones"><button class="pri" data-r="no">No, seguir sin internet</button><button data-r="si">Sí, usar internet</button></div>`;
+    d.innerHTML = `<h2>${titulo}</h2><p>${esc(que)}</p><div class="opciones"><button class="${alNo ? '' : 'pri'}" data-r="no">${no}</button><button class="${alNo ? 'pri' : ''}" data-r="si">${si}</button></div>`;
     d.onclick = e => {
-      const r = e.target.closest('[data-r]')?.dataset.r; if (r === 'no') fin(false); else if (r === 'seguro') fin(true);
+      const r = e.target.closest('[data-r]')?.dataset.r; if (r === 'no') { alNo?.(); fin(false); } else if (r === 'seguro') fin(true);
       else if (r === 'si') {
         // El botón de aceptar cambia de sitio y tarda un momento en activarse: un doble toque no lo pulsa.
         d.innerHTML = '<h2>Confírmalo otra vez</h2><p>Se van a usar los datos del móvil o el wifi. Fuera de tu país pueden tener coste.</p><div class="opciones"><button data-r="seguro" disabled>Sí, estoy seguro: conectar</button><button class="pri" data-r="no">No, cancelar</button></div>';
@@ -181,14 +187,16 @@ function foto() {
   $('#lect').onclick = e => { const b = e.target.closest('[data-z]'); if (!b) return; const s = fo.z[b.dataset.z]; s.fijo = true; s.l = [{ c: b.dataset.c, p: 1 }, ...s.l.filter(q => q.c !== b.dataset.c).map(q => ({ c: q.c, p: 0 }))]; lectura(); avisar('Cambiado: ' + SIG[b.dataset.c].ve); };
   const pausa = () => new Promise(r => setTimeout(r, 30));
   async function leerZona() {
-    const yo = fo, zona = fo.r || fo.v; if (Math.min(zona.w, zona.h) < 24) return avisar('Esa parte es demasiado pequeña. Haz la foto más de cerca.');
+    const yo = fo, zona = fo.r || fo.v, todo = zona.w === fo.img.width && zona.h === fo.img.height; if (Math.min(zona.w, zona.h) < 24) return avisar('Esa parte es demasiado pequeña. Haz la foto más de cerca.');
+    // Si se sale a medias o falla, la foto vuelve a estar entera, con el mismo recuadro marcado.
+    const deshacer = () => { yo.z = null; yo.v = { x: 0, y: 0, w: yo.img.width, h: yo.img.height }; yo.r = todo ? null : zona; };
     fo.v = zona; fo.r = null; pintar(); $('#guia').textContent = 'Buscando signos. Tarda unos segundos...'; $('#acc').innerHTML = $('#lect').innerHTML = ''; ocupado = true; await pausa();
     try {
-      const l = Lector.partir(yo.img, zona), z = []; for (const r of l) { if (fo !== yo || !lz.isConnected) return; const s = Lector.signo(yo.img, r); if (s.length) z.push({ ...r, l: s }); await pausa(); }
-      if (fo !== yo || !lz.isConnected) return; fo.z = z; fo.auto = true; mostrar();
+      const l = Lector.partir(yo.img, zona), z = []; for (const r of l) { if (fo !== yo || !lz.isConnected) return deshacer(); const s = Lector.signo(yo.img, r); if (s.length) z.push({ ...r, l: s }); await pausa(); }
+      if (fo !== yo || !lz.isConnected) return deshacer(); fo.z = z; fo.auto = true; mostrar();
       if (!z.length) $('#lect').innerHTML = '<p class="baja">Ahí no distingo signos. Rodéalos con el dedo uno a uno, o haz otra foto más de cerca y con luz de lado.</p>';
       else if (z.length > 12) $('#lect').insertAdjacentHTML('afterbegin', '<p class="baja">Hay demasiados signos juntos para acertar. Pulsa «Elegir otra zona» y rodea un solo óvalo.</p>');
-    } catch { fo.z = null; if (lz.isConnected) { mostrar(); avisar('No he podido leerla. Prueba con otra zona.'); } } finally { ocupado = false; }
+    } catch { deshacer(); if (fo === yo && lz.isConnected) { mostrar(); avisar('No he podido leerla. Prueba con otra zona.'); } } finally { ocupado = false; }
   }
   let ini = null, ocupado = false;
   lz.onpointerdown = e => { if (!e.isPrimary || ocupado) return; ini = { p: punto(e), x: e.clientX, y: e.clientY }; try { lz.setPointerCapture(e.pointerId); } catch { } fo.r = null; pintar(); };
@@ -315,13 +323,184 @@ function ajustes() {
   if (hay) $('#bc').onclick = () => { Traducir.clave.borrar(); ajustes(); avisar('Clave quitada de este móvil'); };
 }
 
+/* ---------- Fotos de los lugares: miniatura junto al nombre y grande al tocarla ---------- */
+// Hay lugares y piezas con el mismo id (obelisco, hatshepsut): las fotos de las piezas llevan siempre gem- delante.
+const piezaFoto = id => LUGARES.some(l => l.id === id) ? null : PIEZAS.find(m => m.foto === id), nomFoto = id => piezaFoto(id)?.n || nomLugar(id);
+const mini = id => `<button class="mini" data-foto="${id}" aria-label="Ampliar la foto: ${esc(nomFoto(id))}"><img src="${MINIS[id]}" alt="" width="72" height="72" loading="lazy" decoding="async"></button>`;
+const filaLugar = (l, sub = '', guia) => `<li class="confoto">${mini(l.id)}<a href="#lugar/${l.id}"><strong>${esc(l.n)}</strong>${sub ? `<br><span class="s">${esc(sub)}</span>` : ''}</a>${guia ? `<a class="boton" href="${rutaGuia(l.id)}">Lo mejor que ver aquí (${piezasDe(l.id).length})</a>` : ''}</li>`;
+// Las grandes van en una caja aparte de la app: así no hay que bajarlas otra vez con cada versión.
+const CAJA_FOTOS = 'fotos-lugares-1', archivo = id => `foto-${id}.jpg`;
+async function fotosQueFaltan() {
+  const ks = new Set((await (await caches.open(CAJA_FOTOS)).keys()).map(r => r.url.split('/').pop()));
+  return Object.keys(FOTOS).filter(id => !ks.has(archivo(id)));
+}
+// Las fotos de las guías vienen juntas en lotes (lote-*.bin) para no subir tantos archivos. LOTES = { archivo: [[id, bytes], ...] }.
+const PESOS = {}, LOTE_DE = {}; for (const [f, l] of Object.entries(LOTES)) for (const [id, b] of l) { PESOS[id] = b / 1048576; LOTE_DE[id] = f; }
+const pesoFotos = (ids, mas = 0) => `unos ${Math.max(1, Math.round(ids.reduce((t, id) => t + (PESOS[id] || .82), mas)))} MB`;
+let bajandoFotos = false, bajandoTextos = false, lleno = false; // lleno: no queda espacio en el móvil
+const sinSitio = e => e?.name === 'QuotaExceededError' && (lleno = true);
+// Lee un archivo a trozos. Si pasan 25 segundos sin llegar nada, se da por perdido: el wifi de un hotel puede quedarse colgado.
+async function leerRed(ruta, corte, headers, trozo) {
+  const c = new AbortController(), fin = () => c.abort(); let reloj; const vivo = () => { clearTimeout(reloj); reloj = setTimeout(fin, 25000); };
+  if (corte?.aborted) fin(); corte?.addEventListener('abort', fin);
+  try {
+    vivo(); const r = await fetch(ruta, { cache: 'reload', signal: c.signal, headers }); if (!r.ok) throw new Error('red');
+    const l = r.body.getReader(); for (;;) { const { done, value } = await l.read(); if (done) break; vivo(); await trozo(value, r.status); vivo(); }
+  } finally { clearTimeout(reloj); corte?.removeEventListener('abort', fin); fin(); }
+}
+const esJpg = p => p?.[0] === 0xFF && p[1] === 0xD8; // si no lo es, puede ser la página de acceso del wifi
+const respuesta = partes => new Response(new Blob(partes, { type: 'image/jpeg' }), { headers: { 'content-type': 'image/jpeg' } });
+async function traerFoto(id, corte) {
+  const partes = []; await leerRed(archivo(id), corte, {}, v => { partes.push(v); });
+  if (!esJpg(partes[0])) throw new Error('no es una foto'); return respuesta(partes);
+}
+// Un lote trae varias fotos seguidas. Cada una se guarda en cuanto llega entera, así un corte no pierde las anteriores.
+// Si ya están las primeras, pide solo desde la que falta (salvo con "entero", por si el servidor no lo hace bien).
+async function traerLote(f, faltan, guardar, corte, entero) {
+  const l = LOTES[f], desde = l.findIndex(([id]) => faltan.has(id)), salto = entero ? 0 : l.slice(0, desde).reduce((t, [, b]) => t + b, 0);
+  let i = -1, buf, n = 0;
+  await leerRed(f, corte, salto ? { Range: `bytes=${salto}-` } : {}, async (v, estado) => {
+    if (i < 0) { i = salto && estado === 206 ? desde : 0; buf = new Uint8Array(l[i][1]); }
+    for (let o = 0; o < v.length && i < l.length;) {
+      const k = Math.min(buf.length - n, v.length - o); buf.set(v.subarray(o, o + k), n); n += k; o += k;
+      if (n >= 2 && !esJpg(buf)) throw new Error('no es una foto');
+      if (n === buf.length) { if (faltan.has(l[i][0])) await guardar(l[i][0], respuesta([buf])); n = 0; if (++i < l.length) buf = new Uint8Array(l[i][1]); }
+    }
+  });
+  if (i < l.length) throw new Error('cortado');
+}
+// Baja las fotos de una en una y devuelve cuántas faltan. Con "corte" se puede parar; tras tres fallos seguidos lo deja.
+async function traerFotos(faltan, paso, alLlegar, corte) {
+  const quedan = new Set(faltan), total = faltan.length, vistos = new Set(); let seguidos = 0, n = 0; lleno = false;
+  try {
+    const caja = await caches.open(CAJA_FOTOS); navigator.storage?.persist?.();
+    const cuenta = () => paso(Math.min(total, n + 1)), guardar = async (id, r) => { await caja.put(archivo(id), r); quedan.delete(id); seguidos = 0; n++; alLlegar?.(id); if (quedan.size) cuenta(); };
+    fuera: for (const id of faltan) {
+      if (corte?.aborted) break; const f = LOTE_DE[id]; if (!quedan.has(id) || vistos.has(f)) continue; if (f) vistos.add(f); cuenta();
+      for (let intento = 0; intento < (f ? 3 : 1); intento++) {
+        try { if (f) await traerLote(f, quedan, guardar, corte, intento > 1); else await guardar(id, await traerFoto(id, corte)); break; }
+        catch (e) { if (sinSitio(e) || corte?.aborted || !navigator.onLine || ++seguidos > 2) break fuera; }
+      }
+      n = Math.max(n, total - quedan.size);
+    }
+  } catch { }
+  return quedan.size;
+}
+async function bajarFotos(b, decir = avisar, primera, alLlegar) {
+  if (bajandoFotos) return decir('Las fotos ya se están descargando. Espera un momento.');
+  if (!navigator.onLine) return decir('Ahora no tienes internet. Descárgalas cuando tengas wifi.');
+  let faltan; try { faltan = await fotosQueFaltan(); } catch { return decir('Este navegador no deja guardar las fotos. No uses el modo incógnito.'); }
+  if (!await permisoRed(`Se descargarán las fotos grandes que faltan: ${pesoFotos(faltan)}. Mejor con wifi. Después se ven sin internet.`) || bajandoFotos) return;
+  bajandoFotos = true; b.disabled = true; if (!b.closest('#fotos')) avisoFotos(); // la lista de detrás también lo cuenta
+  if (faltan.includes(primera)) faltan = [primera, ...faltan.filter(id => id !== primera)];
+  const mal = await traerFotos(faltan, n => { b.textContent = `Descargando foto ${n} de ${faltan.length}...`; }, alLlegar);
+  bajandoFotos = false; b.disabled = false; b.textContent = 'Descargar las que faltan'; b.hidden = !mal;
+  decir(mal ? lleno ? 'No queda espacio en el móvil. Borra algo y prueba otra vez.' : 'Faltan fotos. Prueba otra vez con mejor conexión.' : 'Fotos guardadas en el móvil'); avisoFotos();
+}
+async function avisoFotos() {
+  const e = $('#fotos'); if (!e) return; let l, n; try { l = await fotosQueFaltan(); n = l.length; } catch { return; }
+  if (bajandoFotos) return e.innerHTML = '<p class="s">Se están descargando las fotos grandes. No cierres la app.</p>';
+  e.innerHTML = n ? `<p class="s">${n === Object.keys(FOTOS).length ? 'Para ver las fotos en grande y sin internet, descárgalas con wifi' : n === 1 ? 'Falta 1 foto grande' : `Faltan ${n} fotos grandes`}: ${pesoFotos(l)}.</p><button>Descargar las fotos grandes</button>` : '';
+  if (n) e.querySelector('button').onclick = ev => bajarFotos(ev.target);
+}
+
+/* ---------- Descargarlo todo de una vez: fotos grandes y artículos ---------- */
+// Se ofrece al abrir la app mientras falte algo, salvo que se haya pulsado "Ahora no". Siempre queda el botón en Información.
+async function queFalta() {
+  const hay = (await guardados()).map(k => k.slice(5));
+  return { fotos: await fotosQueFaltan(), textos: ARTICULOS.filter(t => !hay.includes(t)) };
+}
+async function descargarTodo(primeraVez) {
+  if (bajandoFotos || bajandoTextos) return avisar('Ya hay una descarga en marcha. Espera un momento.');
+  if (!navigator.onLine) return avisar('Ahora no tienes internet. Hazlo cuando tengas wifi.');
+  let f; try { f = await queFalta(); } catch { if (!primeraVez) avisar('Este navegador no deja guardar la descarga. No uses el modo incógnito.'); return; }
+  const total = f.fotos.length + f.textos.length; if (!total) return primeraVez || avisar('Ya lo tienes todo en el móvil');
+  const que = [f.fotos.length && `${f.fotos.length} fotos grandes`, f.textos.length && `${f.textos.length} artículos de Wikipedia`].filter(Boolean).join(' y ');
+  const si = await permisoRed(`${primeraVez ? 'Así podrás usarlo todo en Egipto sin internet. ' : ''}Son ${que}: ${pesoFotos(f.fotos, f.textos.length && 2)} en total. Hazlo con wifi. Solo hay que hacerlo una vez.`,
+    { titulo: '¿Descargar todo ahora?', si: 'Descargar todo', no: 'Ahora no', alNo: () => { if (!primeraVez) return; try { localStorage.sinDescarga = 1; } catch { } avisar('De acuerdo. Tienes el botón en Información.'); } });
+  if (!si || bajandoFotos || bajandoTextos) return;
+  bajandoFotos = bajandoTextos = true; lleno = false; let hechas = 0, seguidos = 0, luz; const e = $('#descarga'), corte = new AbortController(), parada = corte.signal;
+  e.innerHTML = `<span role="status"></span><progress max="${total}" value="0" aria-label="Descarga"></progress><button>Parar</button>`; e.hidden = false;
+  e.querySelector('button').onclick = () => corte.abort();
+  const paso = n => { hechas = n; e.querySelector('span').textContent = `Descargando ${n} de ${total}. No cierres la app.`; e.querySelector('progress').value = n - 1; };
+  try { luz = await navigator.wakeLock?.request('screen'); } catch { } // que no se apague la pantalla a medias
+  avisoFotos(); todoPendiente();
+  for (const t of f.textos) { if (parada.aborted) break; paso(hechas + 1); try { await bajar(t, parada, true); seguidos = 0; } catch { if (lleno || !navigator.onLine || ++seguidos > 2) break; } }
+  if (!parada.aborted && !lleno && navigator.onLine) await traerFotos(f.fotos, n => paso(f.textos.length + n), null, parada);
+  // Se mira lo que hay guardado de verdad, no lo que se cree haber bajado.
+  let mal = total; try { const q = await queFalta(); mal = q.fotos.length + q.textos.length; } catch { }
+  bajandoFotos = bajandoTextos = false; luz?.release?.().catch(() => {}); try { delete localStorage.sinDescarga; } catch { }
+  e.innerHTML = `<span role="status">${mal ? `${parada.aborted ? 'Descarga parada.' : lleno ? 'No queda espacio en el móvil. Borra algo y pulsa Seguir.' : 'La conexión falla y no ha terminado.'} Lo que ya ha llegado está guardado.` : 'Todo descargado. Ya puedes usar la app sin internet.'}</span>${mal ? '<button data-otra>Seguir</button>' : ''}<button>Cerrar</button>`;
+  e.onclick = ev => { const b = ev.target.closest('button'); if (!b || bajandoFotos) return; e.hidden = true; if ('otra' in b.dataset) descargarTodo(); };
+  avisoFotos(); contarArticulos(); todoPendiente(); if (location.hash === '#prueba') prueba();
+}
+async function todoPendiente() {
+  const e = $('#todo'); if (!e) return; let f; try { f = await queFalta(); } catch { return; }
+  const n = f.fotos.length + f.textos.length; e.innerHTML = !n ? '<p class="alta">Lo tienes todo descargado en el móvil.</p>' : bajandoFotos || bajandoTextos ? '<p class="s">Se está descargando. No cierres la app.</p>' : `<button class="ancho">Descargar todo para usarlo sin internet</button><p class="s">Fotos grandes y artículos: ${pesoFotos(f.fotos, f.textos.length && 2)}. Mejor con wifi.</p>`;
+  const b = e.querySelector('button'); if (b) b.onclick = () => descargarTodo();
+}
+let cerrarVisor = null;
+async function ampliar(id, origen) {
+  if (cerrarVisor || !Object.hasOwn(FOTOS, id)) return;
+  const [alt, autor, lic, cc, original, w, h] = FOTOS[id], d = document.createElement('dialog'), toques = new Map(); let s = 1, x = 0, y = 0, toque = 0, movido = false;
+  d.className = 'visor'; d.setAttribute('aria-label', 'Foto: ' + nomFoto(id));
+  d.innerHTML = `<div class="barra"><strong>${esc(nomFoto(id))}</strong><button data-v="cerrar">Cerrar</button></div>
+  <div class="lienzo"><img src="${MINIS[id]}" alt="${esc(alt)}" draggable="false"></div>
+  <div class="pie"><p>${esc(alt)}.</p><p role="status" class="dice"></p><div class="fila"><button data-v="menos" aria-label="Alejar">−</button><button data-v="mas" aria-label="Acercar">+</button><button data-v="bajar" hidden>Descargar las fotos grandes</button></div>
+  <p class="credito">Foto: ${esc(autor)}. ${cc ? `<a href="https://creativecommons.org/${cc.startsWith('zero') ? 'publicdomain' : 'licenses'}/${cc}/">${esc(lic)}</a>` : esc(lic)}, en <a href="https://commons.wikimedia.org/wiki/File:${original}">Wikimedia Commons</a>. Tamaño reducido.</p></div>`;
+  const q = t => d.querySelector(t), img = q('img'), lienzo = q('.lienzo'), dice = t => { q('.dice').textContent = t; };
+  // La foto nunca se sale del todo: solo se mueve lo que sobra por cada lado.
+  const poner = () => {
+    const b = lienzo.getBoundingClientRect(), k = Math.min(b.width / w, b.height / h) * s, mx = Math.max(0, (w * k - b.width) / 2), my = Math.max(0, (h * k - b.height) / 2);
+    x = Math.min(mx, Math.max(-mx, x)); y = Math.min(my, Math.max(-my, y)); img.style.transform = `translate(${x}px,${y}px) scale(${s})`;
+    q('[data-v=menos]').disabled = s <= 1; q('[data-v=mas]').disabled = s >= 5;
+  };
+  // Acerca dejando quieto el punto que se toca.
+  const zoom = (n, px, py) => { const b = lienzo.getBoundingClientRect(), cx = (px ?? b.left + b.width / 2) - b.left - b.width / 2, cy = (py ?? b.top + b.height / 2) - b.top - b.height / 2; n = Math.min(5, Math.max(1, n)); x = cx - (cx - x) * n / s; y = cy - (cy - y) * n / s; s = n; poner(); };
+  const centro = () => { const l = [...toques.values()], n = l.length; return { x: l.reduce((t, p) => t + p.x, 0) / n, y: l.reduce((t, p) => t + p.y, 0) / n, d: n > 1 ? Math.hypot(l[0].x - l[1].x, l[0].y - l[1].y) : 0 }; };
+  lienzo.onpointerdown = e => { try { lienzo.setPointerCapture(e.pointerId); } catch { } toques.set(e.pointerId, { x: e.clientX, y: e.clientY }); movido = toques.size > 1; };
+  lienzo.onpointermove = e => {
+    if (!toques.has(e.pointerId)) return; const a = centro(), v = toques.get(e.pointerId); if (Math.hypot(e.clientX - v.x, e.clientY - v.y) > 6) movido = true;
+    toques.set(e.pointerId, { x: e.clientX, y: e.clientY }); const c = centro(); x += c.x - a.x; y += c.y - a.y; a.d && c.d ? zoom(s * c.d / a.d, c.x, c.y) : poner();
+  };
+  lienzo.onpointerup = lienzo.onpointercancel = e => {
+    if (!toques.delete(e.pointerId) || toques.size || movido || e.type !== 'pointerup') return;
+    if (e.timeStamp - toque < 350) { toque = 0; zoom(s > 1 ? 1 : 2.5, e.clientX, e.clientY); } else toque = e.timeStamp;
+  };
+  lienzo.onwheel = e => { e.preventDefault(); zoom(s * (e.deltaY < 0 ? 1.2 : 1 / 1.2), e.clientX, e.clientY); };
+  // Se lee directamente de lo guardado: las fotos de los lotes no existen sueltas en la web.
+  let direccion = '';
+  const grande = async () => {
+    const mal = () => { if (cerrarVisor === fin) dice('No se ha podido abrir la foto grande.'); };
+    try {
+      const r = await caches.match(archivo(id)); if (!r) return mal(); const b = await r.blob(); if (cerrarVisor !== fin) return;
+      const g = new Image(); URL.revokeObjectURL(direccion); direccion = g.src = URL.createObjectURL(b);
+      g.onerror = mal; g.onload = () => { img.src = g.src; dice('Separa dos dedos o toca dos veces para acercarla.'); };
+    } catch { mal(); }
+  };
+  const fin = () => { if (cerrarVisor !== fin) return; cerrarVisor = null; removeEventListener('resize', poner); d.remove(); URL.revokeObjectURL(direccion); if (history.state?.visor) history.back(); if (origen?.isConnected) origen.focus({ preventScroll: true }); };
+  d.onclick = async e => {
+    const v = e.target.closest('[data-v]')?.dataset.v, a = e.target.closest('a');
+    if (v === 'cerrar') fin(); else if (v === 'mas') zoom(s * 1.6); else if (v === 'menos') zoom(s / 1.6);
+    else if (v === 'bajar') bajarFotos(q('[data-v=bajar]'), dice, id, llegada => { if (llegada === id) grande(); });
+    else if (a) { e.preventDefault(); if (!navigator.onLine) dice('Ese enlace necesita internet.'); else if (await permisoRed('Se abrirá una página web con los datos de la foto.')) open(a.href, '_blank', 'noopener'); }
+  };
+  d.onclose = fin; cerrarVisor = fin; history.pushState({ visor: 1 }, ''); // el botón Atrás del móvil cierra la foto, no la pantalla
+  document.body.append(d); d.showModal(); addEventListener('resize', poner); poner();
+  let hay = false; try { hay = !!await caches.match(archivo(id)); } catch { }
+  if (cerrarVisor !== fin) return;
+  if (hay) grande(); else { dice('Esta es la versión pequeña. La grande todavía no está en el móvil.'); q('[data-v=bajar]').hidden = false; }
+}
+vista.addEventListener('click', e => { const b = e.target.closest('[data-foto]'); if (b) ampliar(b.dataset.foto, b); });
+addEventListener('popstate', () => cerrarVisor?.());
+
 /* ---------- Lugares ---------- */
 function lugares() {
-  vista.innerHTML = `<h2>Lugares</h2><p>Toca uno para ver su historia, qué buscar y qué nombres verás escritos.</p><button class="pri" id="gps">Detectar dónde estoy</button><p class="s" style="margin-top:8px">Usa el GPS del móvil. Funciona sin internet y tu posición no se envía a nadie.</p><div id="cerca" role="status"></div>`
-    + ['Luxor', 'Asuán', 'El Cairo', 'Alejandría'].map(c => `<h3>${c}</h3><ul class="lista">${LUGARES.filter(l => l.ciudad === c).map(l => `<li><a href="#lugar/${l.id}"><strong>${esc(l.n)}</strong><br><span class="s">${esc(l.res)}</span></a></li>`).join('')}</ul>`).join('')
+  vista.innerHTML = `<h2>Lugares</h2><p>Toca uno para ver su historia, qué buscar y qué nombres verás escritos. Toca su foto para ampliarla.</p><div id="fotos"></div><button class="pri" id="gps" style="margin-top:12px">Detectar dónde estoy</button><p class="s" style="margin-top:8px">Usa el GPS del móvil. Funciona sin internet y tu posición no se envía a nadie.</p><div id="cerca" role="status"></div>`
+    + ['Luxor', 'Asuán', 'El Cairo', 'Alejandría'].map(c => `<h3>${c}</h3><ul class="lista">${LUGARES.filter(l => l.ciudad === c).map(l => filaLugar(l, l.res)).join('')}</ul>`).join('')
     + `<h3>Cómo construían los egipcios</h3><ul class="lista">${COMO_CONSTRUIAN.map(([t, d]) => `<li><details><summary><strong>${esc(t)}</strong></summary><p>${esc(d)}</p></details></li>`).join('')}</ul>
     <h3>Artículos para leer sin internet</h3><p class="s" id="nb"></p><button id="ba">Descargar los artículos de lugares, reyes y dioses</button>`;
-  $('#gps').onclick = detectar; $('#ba').onclick = bajarTodo; contarArticulos();
+  $('#gps').onclick = detectar; $('#ba').onclick = bajarTodo; contarArticulos(); avisoFotos();
 }
 const distancia = (a, b, c, d) => { const r = Math.PI / 180, x = (d - b) * r * Math.cos((a + c) / 2 * r), y = (c - a) * r; return 6371 * Math.hypot(x, y); };
 const cercanos = (la, lo) => LUGARES.map(l => ({ l, km: Math.min(...HISTORIA[l.id].gps.map(p => distancia(la, lo, ...p))) })).sort((a, b) => a.km - b.km);
@@ -332,13 +511,13 @@ function detectar() {
   navigator.geolocation.getCurrentPosition(p => {
     b.disabled = false; const c = cercanos(p.coords.latitude, p.coords.longitude), ya = c.filter(x => x.km < 2).slice(0, 3);
     const vago = p.coords.accuracy > 1500; if (ya.length && !vago) ponerLugar(ya[0].l.id);
-    s.innerHTML = `<h3>${vago ? 'Posición poco precisa. Puede que estés cerca de' : ya.length ? 'Estás cerca de' : 'No estás junto a ningún lugar de la app. El más cercano es'}</h3><ul class="lista">${(ya.length ? ya : c.slice(0, 1)).map(x => `<li><a href="#lugar/${x.l.id}"><strong>${esc(x.l.n)}</strong><br><span class="s">${enKm(x.km)} del centro del lugar</span></a></li>`).join('')}</ul>`;
+    s.innerHTML = `<h3>${vago ? 'Posición poco precisa. Puede que estés cerca de' : ya.length ? 'Estás cerca de' : 'No estás junto a ningún lugar de la app. El más cercano es'}</h3><ul class="lista">${(ya.length ? ya : c.slice(0, 1)).map(x => filaLugar(x.l, enKm(x.km) + ' del centro del lugar')).join('')}</ul>`;
   }, e => { b.disabled = false; s.innerHTML = `<p class="baja">${e.code === 1 ? 'No has dado permiso para usar la ubicación. Actívalo en los permisos de la app o elige el lugar en la lista.' : 'No he podido encontrar tu posición. Sal al aire libre o elige el lugar en la lista.'}</p>`; }, { enableHighAccuracy: true, timeout: 30000, maximumAge: 60000 });
 }
 function lugar(id) {
   const l = LUGARES.find(x => x.id === id); if (!l) return lugares();
   const f = l.b.map(n => TODO.find(x => x.n === n)).filter(Boolean), h = HISTORIA[id];
-  vista.innerHTML = `<p><a class="boton" href="#lugares">Todos los lugares</a></p><h2>${esc(l.n)}</h2><p>${esc(l.res)}</p><p><button id="aqui"></button></p>
+  vista.innerHTML = `<div class="fila"><a class="boton" href="#lugares">Todos los lugares</a><a class="boton" href="#viaje">Mi viaje</a></div><div class="titulo">${mini(id)}<h2>${esc(l.n)}</h2></div><p>${esc(l.res)}</p><div class="menu">${id === 'museocairo' ? botonMuseo() : opcion('guia/' + id, 'ojo', 'Lo mejor que ver', piezasDe(id).length === 1 ? 'Con foto y en qué fijarte' : `${piezasDe(id).length} cosas con foto y en qué fijarte`)}</div><p><button id="aqui"></button></p>
   <section class="historia"><h3>Quién lo construyó</h3><p>${esc(h.quien)}</p><h3>Cuándo</h3><p>${esc(h.cuando)}</p><h3>Cómo</h3><p>${esc(h.como)}</p>
   <details><summary><strong>Su historia paso a paso</strong></summary><dl>${h.t.map(([a, b]) => `<dt>${esc(a)}</dt><dd>${esc(b)}</dd>`).join('')}</dl></details>
   <p><strong>Un detalle:</strong> ${esc(h.dato)}</p></section>
@@ -350,23 +529,97 @@ function lugar(id) {
   aqui.onclick = () => { ponerLugar(id); marca(); avisar('Anotado. Al leer signos, saldrá antes lo que suele verse aquí.'); };
 }
 
+/* ---------- Lo mejor de cada lugar ---------- */
+const pieza = id => PIEZAS.find(m => m.id === id), rutaGuia = lugar => lugar === 'museocairo' ? '#museo' : '#guia/' + lugar;
+const textoPieza = m => `${m.lugar === 'museocairo' ? 'Pieza del Gran Museo Egipcio (Guiza)' : 'En ' + nomLugar(m.lugar)}: ${m.n}. ${m.f}\nQué es: ${m.que}\n${m.don ? `Dónde está: ${m.don}\n` : ''}En qué fijarse: ${m.mira.join(' ')}\nQuién lo hizo: ${m.quien}\nDe dónde viene: ${m.viene}\nUn detalle: ${m.d}`;
+const botonMuseo = () => opcion('museo', 'vasija', 'Lo mejor del Gran Museo', `${MUSEO.length} piezas con foto y en qué fijarte`);
+const filaPieza = (m, conLugar) => `<li class="confoto">${mini(m.foto)}<a href="#pieza/${m.id}"><strong>${esc(m.n)}</strong>${m.top ? ' <span class="alta s">Imprescindible</span>' : ''}<br><span class="s">${conLugar === true ? esc(nomLugar(m.lugar)) + '. ' : ''}${esc(m.f)}</span></a></li>`;
+let soloTop = false;
+const museo = () => guia('museocairo');
+function guia(id) {
+  const sitio = LUGARES.find(l => l.id === id), todas = piezasDe(id); if (!sitio || !todas.length) return location.replace('#mejor');
+  const gem = id === 'museocairo', tops = todas.filter(m => m.top).length, filtra = todas.length > 5 && tops > 0, solo = filtra && soloTop, ver = todas.filter(m => !solo || m.top), lista = l => `<ul class="lista">${l.map(m => filaPieza(m)).join('')}</ul>`;
+  vista.innerHTML = `<div class="fila"><a class="boton" href="#lugar/${id}">Sobre este lugar</a><a class="boton" href="#mejor">Otros lugares</a></div>${gem ? '<h2>Lo mejor del Gran Museo Egipcio</h2>' : `<h2>Lo mejor que ver</h2><p><strong>${esc(sitio.n)}</strong></p>`}<p>${todas.length > 1 ? 'Van en el orden de la visita. ' : ''}Toca ${todas.length > 1 ? 'un' : 'el'} nombre para leer su historia y la foto para ampliarla.</p>${NOTAS_GUIA[id] ? `<p class="nota">${esc(NOTAS_GUIA[id])}</p>` : ''}
+  ${filtra ? `<div class="cats"><button data-t="" aria-pressed="${!solo}">Todas (${todas.length})</button><button data-t="1" aria-pressed="${solo}">Imprescindibles (${tops})</button></div>` : ''}
+  ${gem ? ZONAS_MUSEO.map(([z, d], i) => { const l = ver.filter(m => m.z === i); return l.length ? `<h3>${esc(z)}</h3><p class="s">${esc(d)}</p>${lista(l)}` : ''; }).join('') : lista(ver)}
+  <p class="s" style="margin-top:16px">${gem ? 'El museo puede cambiar piezas de sitio o llevarlas a restaurar. Si no encuentras una, pregunta a un vigilante. Haz las fotos sin flash y mira los carteles de cada sala.' : 'Puede haber zonas cerradas o en obras: pregunta al guía. Haz las fotos sin flash y no toques las paredes.'}</p><div id="fotos"></div>`;
+  if (filtra) vista.querySelector('.cats').onclick = e => { const b = e.target.closest('button'); if (b) { soloTop = !!b.dataset.t; guia(id); } }; avisoFotos();
+}
+// Todos los lugares con su guía: primero los del viaje, en orden; después los demás.
+function mejor() {
+  const plan = [...new Set(VIAJE.flatMap(x => x.v))], fila = l => `<li class="confoto">${mini(l.id)}<a href="${rutaGuia(l.id)}"><strong>${esc(l.n)}</strong><br><span class="s">${piezasDe(l.id).length === 1 ? '1 cosa' : piezasDe(l.id).length + ' cosas'} que ver</span></a></li>`, otros = LUGARES.filter(l => !plan.includes(l.id));
+  vista.innerHTML = `<p><a class="boton" href="#info">Información</a></p><h2>Lo mejor de cada lugar</h2><p>Qué ver en cada sitio, con foto, en qué fijarte, quién lo hizo y de dónde viene.</p><div id="fotos"></div>
+  <h3>En vuestro viaje</h3><ul class="lista">${plan.map(id => fila(LUGARES.find(l => l.id === id))).join('')}</ul>
+  ${['Asuán', 'Luxor', 'El Cairo', 'Alejandría'].map(c => { const l = otros.filter(x => x.ciudad === c); return l.length ? `<h3>Por si vais: ${c}</h3><ul class="lista">${l.map(fila).join('')}</ul>` : ''; }).join('')}`; avisoFotos();
+}
+function verPieza(id) {
+  const m = pieza(id); if (!m) return location.replace('#mejor');
+  const todas = piezasDe(m.lugar), l = soloTop && m.top && todas.length > 5 ? todas.filter(x => x.top) : todas, orden = l.slice().sort((a, b) => (a.z || 0) - (b.z || 0)), i = orden.indexOf(m), otra = (x, t, c = '') => x ? `<a class="boton ${c}" href="#pieza/${x.id}">${t}: ${esc(x.n)}</a>` : '';
+  const rey = [...REYES, ...DIOSES].find(x => x.n === m.r), frase = !rey && TODO.find(x => x.n === m.r);
+  vista.innerHTML = `<p><a class="boton" href="${rutaGuia(m.lugar)}">${m.lugar === 'museocairo' ? 'Todas las piezas' : 'Lo mejor de este lugar'}</a></p><div class="titulo">${mini(m.foto)}<h2>${esc(m.n)}</h2></div><p class="s">${esc(m.f)} ${esc(m.z === undefined ? nomLugar(m.lugar) : ZONAS_MUSEO[m.z][0])}.</p><p>${esc(m.que)}</p>
+  <section class="historia">${m.don ? `<h3>Dónde está</h3><p>${esc(m.don)}</p>` : ''}<h3>En qué fijarte</h3><ul>${m.mira.map(x => `<li>${esc(x)}</li>`).join('')}</ul><h3>Quién lo hizo</h3><p>${esc(m.quien)}</p><h3>De dónde viene</h3><p>${esc(m.viene)}</p><h3>Un detalle</h3><p>${esc(m.d)}</p></section>${frase ? `<h3>Lo que verás escrito</h3>${ficha(frase)}` : ''}
+  <div class="fila">${rey ? `<a class="boton" href="#quien/${slug(rey.n)}">Historia de ${esc(rey.n)}</a>` : ''}<a class="boton" href="#saber/${m.tema}">Preguntar con internet</a></div>
+  <div class="ideas">${otra(orden[i + 1], 'Siguiente', 'pri')}${otra(orden[i - 1], 'Anterior')}</div>`;
+}
+
+/* ---------- Iconos ---------- */
+const TRAZOS = {
+  ojo: 'M2.500 12c2.600-4.300 5.800-6.500 9.500-6.500s6.900 2.200 9.500 6.500c-2.600 4.300-5.800 6.500-9.500 6.500S5.100 16.300 2.500 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z',
+  casa: 'M4 11l8-7 8 7M6 9.500V20h12V9.500M10 20v-6h4v6',
+  camara: 'M4 7.500h4L9.500 5h5L16 7.500h4a1 1 0 0 1 1 1V18a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8.500a1 1 0 0 1 1-1zM12 9.500a3.500 3.500 0 1 0 0 7 3.500 3.500 0 0 0 0-7z',
+  templo: 'M3 9l9-5 9 5zM3 20h18M5 17h14M6.500 9v8M10.200 9v8M13.800 9v8M17.500 9v8',
+  libro: 'M12 6.500C10 5 7 4.500 3.500 4.500V18c3.500 0 6.500.5 8.500 2 2-1.500 5-2 8.500-2V4.500C17 4.500 14 5 12 6.500zM12 6.500V20',
+  duda: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.500 9.500a2.500 2.500 0 1 1 3.600 2.200c-.8.4-1.100.9-1.100 1.800M12 16.700v.1',
+  barco: 'M11 3v12.500M11 3c4.500 2.500 7.500 7 8 12.500h-8M8.500 7.500C6.500 10 5.300 12.500 5 15.500h3.500zM3 18.500h18c-1 1.700-2.500 2.500-4.500 2.500h-9c-2 0-3.500-.8-4.500-2.500z',
+  vasija: 'M9 3h6M10 3v3c-3 1.300-4.500 3.800-4.500 7 0 3.600 2 6.300 4 8h5c2-1.700 4-4.400 4-8 0-3.200-1.500-5.700-4.500-7V3M5.700 11.500h12.600',
+  anj: 'M12 12c-3-2.300-4.200-4.200-4.200-6a4.200 3.600 0 0 1 8.400 0c0 1.800-1.200 3.700-4.200 6zM12 12v9.500M6 13.500h12'
+};
+const icono = n => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${TRAZOS[n]}"/></svg>`;
+document.querySelectorAll('nav [data-i]').forEach(e => e.innerHTML = icono(e.dataset.i));
+
+/* ---------- Inicio ---------- */
+const DIAS = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
+const diaDeHoy = () => { const f = new Date(); return VIAJE.findIndex(x => x.n === f.getDate() && x.d === DIAS[f.getDay()]); };
+const opcion = (h, j, t, d) => `<a class="opcion" href="#${h}"><b>${icono(j)}</b><span><strong>${t}</strong><small>${d}</small></span></a>`;
+function inicio() {
+  for (const k in altura) altura[k] = 0;
+  const hoy = VIAJE[diaDeHoy()];
+  vista.innerHTML = `<div class="marca"><img src="icono-512.png" alt="Máscara de Tutankamón" width="512" height="512"><h2>Jeroglíficos de viaje</h2><p>Asuán, Luxor, El Cairo y Alejandría</p></div>
+  <div class="menu">${opcion('viaje', 'barco', 'Mi viaje', hoy ? 'Hoy: ' + esc(hoy.t) : 'Qué toca cada día')}${opcion('info', 'anj', 'Información', 'Jeroglíficos, templos, reyes y dioses')}</div>`;
+}
+function info() {
+  vista.innerHTML = `<p><a class="boton" href="#inicio">Inicio</a></p><h2>Información</h2><div id="todo"></div><div class="menu">${opcion('leer', 'camara', 'Leer jeroglíficos', 'Con una foto o marcando los signos')}${opcion('mejor', 'ojo', 'Lo mejor de cada lugar', 'Qué ver, con foto y en qué fijarte')}${botonMuseo()}${opcion('lugares', 'templo', 'Lugares', 'Historia de templos, tumbas y museos')}${opcion('libro', 'libro', 'Consultar', 'Reyes, dioses, frases y ajustes')}${opcion('dudas', 'duda', 'Dudas', 'Lo que has guardado para más tarde')}</div>`; todoPendiente();
+}
+
+/* ---------- Mi viaje ---------- */
+function viaje() {
+  const hoy = diaDeHoy();
+  let nota = ''; try { nota = localStorage.notasViaje || ''; } catch { }
+  vista.innerHTML = `<p><a class="boton" href="#inicio">Inicio</a></p><h2>Mi viaje</h2><p>Qué toca cada día. Toca un sitio para ver su historia y qué buscar. Funciona sin internet.</p><p class="s">El orden y las horas pueden cambiar: manda lo que diga el guía.</p>
+  ${VIAJE.map((x, i) => `<section class="res dia"${i === hoy ? ' id="hoy"' : ''}>${i === hoy ? '<p class="alta">Hoy</p>' : ''}<h3>${x.d} ${x.n}: ${esc(x.t)}</h3><ul>${x.p.map(p => `<li>${esc(p)}</li>`).join('')}</ul>${x.ojo ? `<p class="baja">${esc(x.ojo)}</p>` : ''}${x.v.length ? `<ul class="lista">${x.v.map(v => filaLugar(LUGARES.find(l => l.id === v), '', true)).join('')}</ul>` : ''}</section>`).join('')}
+  <label for="nv">Mis notas del viaje</label><textarea id="nv" rows="5" placeholder="Horas nuevas, teléfonos, qué preguntar al guía"></textarea><p class="s">Se guardan solas y solo en este móvil.</p>`;
+  $('#nv').value = nota; $('#nv').oninput = e => { try { localStorage.notasViaje = e.target.value; } catch { avisar('No he podido guardar la nota'); } }; $('#nv').onchange = () => navigator.storage?.persist?.();
+  if (hoy >= 0 && !altura['#viaje']) $('#hoy').scrollIntoView();
+}
+
 /* ---------- Ficha larga de un rey o un dios ---------- */
 function quien(id) {
   const x = Object.hasOwn(PERSONAJES, id) ? PERSONAJES[id] : null; if (!x) return location.replace('#libro');
   const donde = LUGARES.filter(l => l.b.includes(x.n) || x.l?.includes(l.id));
   vista.innerHTML = `<p><a class="boton" href="#libro">Todos los reyes y dioses</a></p>${ficha(x, null, true)}
   <section class="historia">${BIO[x.n].s.map(([t, p]) => `<h3>${esc(t)}</h3><p>${esc(p)}</p>`).join('')}</section>
-  ${donde.length ? `<h3>Lugares de la app relacionados</h3><ul class="lista">${donde.map(l => `<li><a href="#lugar/${l.id}"><strong>${esc(l.n)}</strong></a></li>`).join('')}</ul>` : ''}
+  ${donde.length ? `<h3>Lugares de la app relacionados</h3><ul class="lista">${donde.map(l => filaLugar(l)).join('')}</ul>` : ''}
   <h3>Saber más</h3><div class="fila"><a class="boton pri" href="#saber/${id}">Preguntar con internet</a><button id="wi">Leer el artículo de Wikipedia</button></div><div id="art"></div>`;
   $('#wi').onclick = () => verArticulos(id);
 }
 
 /* ---------- Artículos de Wikipedia: se leen con internet y quedan guardados ---------- */
 const leerTexto = id => op('readonly', s => s.get(id), 'textos'), guardarTexto = o => op('readwrite', s => s.put(o), 'textos');
-async function bajar(titulo) {
-  const r = await fetch('https://es.wikipedia.org/w/api.php?origin=*&action=query&prop=extracts&explaintext=1&exsectionformat=wiki&redirects=1&format=json&titles=' + encodeURIComponent(titulo), { signal: AbortSignal.timeout?.(25000) });
+async function bajar(titulo, corte, exigir) { // exigir: si no se puede guardar, cuenta como fallo
+  const tope = AbortSignal.timeout?.(25000), señal = corte ? AbortSignal.any?.([corte, tope]) || corte : tope;
+  const r = await fetch('https://es.wikipedia.org/w/api.php?origin=*&action=query&prop=extracts&explaintext=1&exsectionformat=wiki&redirects=1&format=json&titles=' + encodeURIComponent(titulo), { signal: señal });
   if (!r.ok) throw new Error('red'); const p = Object.values((await r.json()).query.pages)[0]; if (!p.extract) throw new Error('vacio');
-  const o = { id: 'wiki:' + titulo, titulo: p.title, texto: p.extract, fecha: Date.now() }; try { await guardarTexto(o); } catch { } return o;
+  const o = { id: 'wiki:' + titulo, titulo: p.title, texto: p.extract, fecha: Date.now() }; try { await guardarTexto(o); } catch (e) { sinSitio(e); if (exigir) throw e; } return o;
 }
 const SOBRAN = /^(véase también|referencias|notas|bibliografía|enlaces externos|fuentes|galería|notas y referencias)/i;
 function articulo(o) {
@@ -386,15 +639,18 @@ const ARTICULOS = [...new Set([...Object.values(HISTORIA).flatMap(h => h.wiki), 
 const guardados = async () => (await op('readonly', s => s.getAllKeys(), 'textos')).filter(k => ARTICULOS.includes(k.slice(5)));
 async function contarArticulos() { try { const n = (await guardados()).length, e = $('#nb'); if (!e) return; e.textContent = n === ARTICULOS.length ? 'Los tienes todos guardados en el móvil.' : `Tienes ${n} de ${ARTICULOS.length}. Descárgalos con wifi antes de salir: ocupan muy poco.`; $('#ba').hidden = n === ARTICULOS.length; } catch { } }
 async function bajarTodo() {
-  if (!await permisoRed('Se descargarán de Wikipedia los artículos que faltan. Es gratis y ocupa menos que una foto.')) return;
-  const b = $('#ba'); b.disabled = true; let mal = 0;
+  if (bajandoTextos) return avisar('Ya hay una descarga en marcha. Espera un momento.');
+  if (!await permisoRed('Se descargarán de Wikipedia los artículos que faltan. Es gratis y ocupa menos que una foto.') || bajandoTextos) return;
+  const b = $('#ba'); b.disabled = bajandoTextos = true; lleno = false; let mal = 0;
   const hay = (await guardados().catch(() => [])).map(k => k.slice(5)), faltan = ARTICULOS.filter(t => !hay.includes(t));
-  for (const [i, t] of faltan.entries()) { b.textContent = `Descargando ${i + 1} de ${faltan.length}...`; try { await bajar(t); } catch { mal++; if (!navigator.onLine) break; } }
-  navigator.storage?.persist?.(); b.disabled = false; b.textContent = 'Descargar los que faltan'; await contarArticulos(); avisar(mal ? 'Faltan artículos. Prueba con mejor conexión.' : 'Artículos guardados');
+  for (const [i, t] of faltan.entries()) { b.textContent = `Descargando ${i + 1} de ${faltan.length}...`; try { await bajar(t, null, true); } catch { if (++mal > 4 || lleno || !navigator.onLine) break; } }
+  navigator.storage?.persist?.(); b.disabled = bajandoTextos = false; b.textContent = 'Descargar los que faltan'; await contarArticulos(); avisar(mal ? lleno ? 'No queda espacio en el móvil.' : 'Faltan artículos. Prueba con mejor conexión.' : 'Artículos guardados');
 }
 
 /* ---------- Preguntar sobre un lugar con internet ---------- */
 const PREGUNTAS = ['Cuéntame cómo se construyó, con más detalle', '¿Qué es lo que no me puedo perder y por qué?', '¿Qué pasaba aquí en la antigüedad?', '¿Qué misterios o debates hay sobre este lugar?', 'Hazme un recorrido paso a paso desde la entrada'];
+const PREGUNTAS_PIEZA = ['Cuéntame más de esta pieza y de su época', '¿Qué significan sus símbolos?', '¿Qué dice el texto que lleva escrito?', '¿Cómo la hicieron y con qué herramientas?', '¿Qué debaten hoy los egiptólogos sobre ella?'];
+const PREGUNTAS_COSA = ['Cuéntame más de esto y de su época', '¿Qué significan sus escenas y sus símbolos?', '¿Cómo se hizo y con qué herramientas?', '¿Qué le ha pasado a lo largo de los siglos?', '¿Qué debaten hoy los expertos sobre esto?'];
 const PREGUNTAS_REY = ['Cuéntame su vida con más detalle', '¿Qué fue lo más importante que hizo y por qué?', '¿Cómo murió y qué se sabe de su momia?', '¿Qué debaten hoy los egiptólogos sobre este reinado?', '¿Qué monumentos suyos puedo ver en Asuán, Luxor, El Cairo y Alejandría?'];
 const PREGUNTAS_DIOS = ['Cuéntame sus mitos principales con detalle', '¿Cómo lo distingo de otros dioses parecidos en las paredes?', '¿Cómo era una fiesta en su honor?', '¿Cómo cambió su culto con los siglos?', '¿Dónde están sus mejores imágenes en Asuán, Luxor, El Cairo y Alejandría?'];
 const fichaTexto = l => { const h = HISTORIA[l.id]; return `Lugar: ${l.n} (${l.ciudad}).\nQuién: ${h.quien}\nCuándo: ${h.cuando}\nCómo: ${h.como}\nHistoria: ${h.t.map(x => x.join(': ')).join(' ')}`; };
@@ -445,9 +701,10 @@ function libro() {
     const s = SIGNOS.filter(x => norm([x.ve, x.sig, x.son, x.c].join(' ')).includes(q)).slice(0, 20);
     const g = LUGARES.filter(x => norm(x.n + ' ' + x.ciudad).includes(q)), otros = LUGARES.filter(x => !g.includes(x) && norm([x.res, ...x.mirar, fichaTexto(x), HISTORIA[x.id].dato].join(' ')).includes(q)).slice(0, 8);
     const citados = [...REYES, ...DIOSES].filter(x => !a.includes(x) && norm(BIO[x.n].s.map(p => p[1]).join(' ')).includes(q)).slice(0, 12);
-    const enlaces = l => '<ul class="lista">' + l.map(x => `<li><a href="#lugar/${x.id}"><strong>${esc(x.n)}</strong><br><span class="s">${esc(x.res)}</span></a></li>`).join('') + '</ul>';
+    const enlaces = l => '<ul class="lista">' + l.map(x => filaLugar(x, x.res)).join('') + '</ul>';
+    const piezas = PIEZAS.filter(m => norm(textoPieza(m)).includes(q)), pn = piezas.filter(m => norm(m.n).includes(q)).slice(0, 12), pm = piezas.filter(m => !norm(m.n).includes(q)).slice(0, 12), lp = (t, l) => l.length ? `<h3>${t}</h3><ul class="lista">${l.map(m => filaPieza(m, true)).join('')}</ul>` : '';
     const guia = [...GUIA, ...COMO_CONSTRUIAN].filter(x => norm(x.join(' ')).includes(q));
-    $('#r').innerHTML = (g.length ? enlaces(g) : '') + a.map(x => ficha(x)).join('') + s.map(x => `<p><span class="j g">${car(x.c)}</span> <strong>${esc(x.ve)}</strong>. ${esc(x.sig)}</p>`).join('') + (citados.length ? '<h3>Reyes y dioses donde se menciona</h3>' + personas(citados) : '') + (otros.length ? '<h3>Lugares donde se menciona</h3>' + enlaces(otros) : '') + (guia.length ? '<h3>En las explicaciones</h3>' + guia.map(([t, d]) => `<p><strong>${esc(t)}</strong><br>${esc(d)}</p>`).join('') : '') || '<p>No he encontrado nada. Prueba con otra palabra.</p>';
+    $('#r').innerHTML = (g.length ? enlaces(g) : '') + lp('Qué ver', pn) + a.map(x => ficha(x)).join('') + s.map(x => `<p><span class="j g">${car(x.c)}</span> <strong>${esc(x.ve)}</strong>. ${esc(x.sig)}</p>`).join('') + (citados.length ? '<h3>Reyes y dioses donde se menciona</h3>' + personas(citados) : '') + (otros.length ? '<h3>Lugares donde se menciona</h3>' + enlaces(otros) : '') + lp('Cosas que ver donde se menciona', pm) + (guia.length ? '<h3>En las explicaciones</h3>' + guia.map(([t, d]) => `<p><strong>${esc(t)}</strong><br>${esc(d)}</p>`).join('') : '') || '<p>No he encontrado nada. Prueba con otra palabra.</p>';
   };
   if (busca) mirar();
 }
@@ -494,7 +751,7 @@ function nueva() {
 }
 async function reducir(f) {
   const b = await createImageBitmap(f), k = Math.min(1, 2000 / Math.max(b.width, b.height)), c = document.createElement('canvas');
-  c.width = Math.round(b.width * k); c.height = Math.round(b.height * k); c.getContext('2d').drawImage(b, 0, 0, c.width, c.height);
+  c.width = Math.round(b.width * k); c.height = Math.round(b.height * k); c.getContext('2d').drawImage(b, 0, 0, c.width, c.height); b.close(); // libera la memoria de la foto original
   return new Promise((ok, mal) => c.toBlob(x => x ? ok(x) : mal(), 'image/jpeg', .88));
 }
 function pregunta(d) {
@@ -513,7 +770,7 @@ async function duda(id) {
   $('#co').onclick = () => compartir(d);
   if (d.foto) $('#tr').onclick = () => { trabajo = { ...d }; location.hash = 'traduccion'; };
   $('#gr').onclick = async () => { try { d.respuesta = $('#re').value.trim(); await op('readwrite', s => s.put(d)); contar(); avisar(d.respuesta ? 'Respuesta guardada' : 'Sin respuesta: la duda sigue pendiente'); } catch { avisar('No se ha podido guardar'); } };
-  $('#bo').onclick = async () => { if (confirm('¿Borrar esta duda y su foto? No se puede deshacer.')) { await op('readwrite', s => s.delete(d.id)); contar(); location.hash = 'dudas'; } };
+  $('#bo').onclick = async () => { if (confirm('¿Borrar esta duda y su foto? No se puede deshacer.')) { try { await op('readwrite', s => s.delete(d.id)); contar(); location.hash = 'dudas'; } catch { avisar('No se ha podido borrar'); } } };
 }
 
 /* ---------- Comprobación previa al viaje ---------- */
@@ -521,31 +778,33 @@ function dibuja(t) { const c = document.createElement('canvas'); c.width = c.hei
 async function prueba() {
   // Si faltase la fuente, todos los signos se dibujarían como el mismo recuadro.
   const fuente = new Set(['N5', 'G5', 'S34', 'L1'].map(c => dibuja(car(c)))).size === 4;
-  let copia = false, guarda = false;
+  let copia = false, guarda = false, fotos = -1, textos = -1;
   try { const ks = await caches.keys(); copia = !!navigator.serviceWorker?.controller && ks.some(k => k.startsWith('jeroglificos-')) && !!(await caches.match('datos.js')); } catch { }
-  try { await todas(); guarda = true; } catch { }
+  try { await todas(); guarda = true; } catch { } try { fotos = (await fotosQueFaltan()).length; } catch { } try { textos = ARTICULOS.length - (await guardados()).length; } catch { }
   if (location.hash !== '#prueba') return;
   const li = (ok, si, no) => `<li style="padding:12px 0" class="${ok ? 'alta' : 'baja'}">${ok ? 'Bien: ' + si : 'Falta: ' + no}</li>`;
-  vista.innerHTML = `<h2>Comprobación antes de viajar</h2><ul class="lista">${li(copia, 'la app está guardada para usarla sin internet', 'todavía no está guardada en el móvil. Con internet, cierra la app y vuelve a abrirla.')}${li(fuente, 'tu móvil dibuja los jeroglíficos', 'tu móvil no dibuja los jeroglíficos . Pide ayuda antes de viajar: hay que añadir una fuente a la app.')}${li(guarda, 'puedes guardar dudas y fotos', 'no se pueden guardar dudas. No uses el modo incógnito.')}</ul><p>Tienes que ver aquí un sol, un halcón, una cruz con asa y un escarabajo:</p><p class="j g">${jer('N5 G5 S34 L1')}</p><p>Prueba final: activa el modo avión, cierra la app y ábrela de nuevo.</p><p class="s">Versión de la app: ${VERSION_APP}</p>`;
+  vista.innerHTML = `<h2>Comprobación antes de viajar</h2><ul class="lista">${li(copia, 'la app está guardada para usarla sin internet', 'todavía no está guardada en el móvil. Con internet, cierra la app y vuelve a abrirla.')}${li(fuente, 'tu móvil dibuja los jeroglíficos', 'tu móvil no dibuja los jeroglíficos. Pide ayuda antes de viajar: hay que añadir una fuente a la app.')}${li(guarda, 'puedes guardar dudas y fotos', 'no se pueden guardar dudas. No uses el modo incógnito.')}${li(!fotos, 'las fotos grandes están guardadas', 'las fotos grandes. Con wifi, pulsa el botón de abajo.')}${li(!textos, 'los artículos de Wikipedia están guardados', 'los artículos de Wikipedia. Con wifi, pulsa el botón de abajo.')}</ul><div id="todo"></div><p>Tienes que ver aquí un sol, un halcón, una cruz con asa y un escarabajo:</p><p class="j g">${jer('N5 G5 S34 L1')}</p><p>Prueba final: activa el modo avión, cierra la app y ábrela de nuevo.</p><p class="s">Versión de la app: ${VERSION_APP}</p>`; todoPendiente();
 }
 
 /* ---------- Navegación ---------- */
-const RUTAS = { quien, saber, leer, foto, traduccion, ajustes, resultado, lugares, lugar, libro, dudas, nueva, duda, prueba };
+const RUTAS = { inicio, info, quien, saber, leer, foto, traduccion, ajustes, resultado, lugares, lugar, museo, guia, mejor, pieza: verPieza, viaje, libro, dudas, nueva, duda, prueba };
 // Al volver a una lista larga, se queda donde estabas.
 const altura = {}; let antes = ''; history.scrollRestoration = 'manual';
 $('nav').onclick = e => { const h = e.target.closest('a')?.getAttribute('href'); if (!h) return; if (h === location.hash) scrollTo(0, 0); else altura[h] = 0; };
 function ir() {
   altura[antes] = scrollY; antes = location.hash;
-  enCurso?.abort(); cerrarAviso?.(false);
+  enCurso?.abort(); cerrarAviso?.(false); cerrarVisor?.();
   urls.forEach(u => URL.revokeObjectURL(u)); urls = [];
-  const [r, a] = location.hash.slice(1).split('/'), f = Object.hasOwn(RUTAS, r) ? r : 'leer';
-  const tab = { quien: 'libro', saber: Object.hasOwn(PERSONAJES, a) ? 'libro' : 'lugares', foto: 'leer', traduccion: 'leer', ajustes: 'libro', resultado: 'leer', lugar: 'lugares', nueva: 'dudas', duda: 'dudas', prueba: 'libro' }[f] || f;
+  const [r, a] = location.hash.slice(1).split('/'), f = Object.hasOwn(RUTAS, r) ? r : 'inicio';
+  const tab = { quien: 'libro', saber: Object.hasOwn(PERSONAJES, a) ? 'libro' : 'lugares', foto: 'leer', traduccion: 'leer', ajustes: 'libro', resultado: 'leer', lugar: 'lugares', museo: 'lugares', guia: 'lugares', mejor: 'lugares', pieza: 'lugares', viaje: 'lugares', nueva: 'dudas', duda: 'dudas', prueba: 'libro' }[f] || f;
   document.querySelectorAll('nav a').forEach(x => x.getAttribute('href') === '#' + tab ? x.setAttribute('aria-current', 'page') : x.removeAttribute('aria-current'));
+  document.body.className = f === 'inicio' ? 'portada solo' : f === 'info' || f === 'viaje' ? 'solo' : '';
   scrollTo(0, 0);
-  (async () => RUTAS[f](a))().catch(() => { vista.innerHTML = '<p>No he podido abrir esta pantalla. Cierra la app y vuelve a abrirla. Si no estás en modo incógnito y sigue pasando, puede que falte espacio en el móvil.</p><p><a class="boton" href="#leer">Ir al inicio</a></p>'; });
-  if (f === 'lugares' || f === 'libro') scrollTo(0, altura[location.hash] || 0);
+  (async () => RUTAS[f](a))().catch(() => { vista.innerHTML = '<p>No he podido abrir esta pantalla. Cierra la app y vuelve a abrirla. Si no estás en modo incógnito y sigue pasando, puede que falte espacio en el móvil.</p><p><a class="boton" href="#inicio">Ir al inicio</a></p>'; });
+  if (f === 'lugares' || f === 'libro' || f === 'museo' || f === 'guia' || f === 'mejor' || f === 'viaje' && altura['#viaje']) scrollTo(0, altura[location.hash] || 0);
 }
 const red = () => $('#red').textContent = navigator.onLine ? 'Con conexión' : 'Sin conexión';
 addEventListener('hashchange', ir); addEventListener('online', red); addEventListener('offline', red);
 red(); contar(); ir();
+try { if (!localStorage.sinDescarga && navigator.onLine) descargarTodo(true); } catch { }
 if ('serviceWorker' in navigator) navigator.serviceWorker.getRegistration().then(r => r?.active || navigator.serviceWorker.register('sw.js')).catch(() => {});
