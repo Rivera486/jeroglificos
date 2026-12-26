@@ -24,7 +24,7 @@ function tema(id) {
   return { n: x.n, wiki: [BIO[x.n].wiki], texto: `${x.tipo === 'dios' ? 'Dios o diosa' : 'Rey o reina'}: ${x.n}.\n${BIO[x.n].s.map(p => p.join(': ')).join('\n')}`, volver: 'quien/' + id, preguntas: x.tipo === 'dios' ? PREGUNTAS_DIOS : PREGUNTAS_REY };
 }
 const SIG = Object.fromEntries(SIGNOS.map(s => [s.c, s]));
-const VERSION_APP = '18'; // la misma que en sw.js
+const VERSION_APP = '20'; // la misma que en sw.js
 let sel = [], cat = 'todos', filtro = '';
 
 function avisar(t) { $('#aviso').textContent = t; clearTimeout(avisar.t); avisar.t = setTimeout(() => $('#aviso').textContent = '', 4500); }
@@ -327,7 +327,7 @@ function ajustes() {
 // Hay lugares y piezas con el mismo id (obelisco, hatshepsut): las fotos de las piezas llevan siempre gem- delante.
 const piezaFoto = id => LUGARES.some(l => l.id === id) ? null : PIEZAS.find(m => m.foto === id), nomFoto = id => piezaFoto(id)?.n || nomLugar(id);
 const mini = id => `<button class="mini" data-foto="${id}" aria-label="Ampliar la foto: ${esc(nomFoto(id))}"><img src="${MINIS[id]}" alt="" width="72" height="72" loading="lazy" decoding="async"></button>`;
-const filaLugar = (l, sub = '', guia) => `<li class="confoto">${mini(l.id)}<a href="#lugar/${l.id}"><strong>${esc(l.n)}</strong>${sub ? `<br><span class="s">${esc(sub)}</span>` : ''}</a>${guia ? `<a class="boton" href="${rutaGuia(l.id)}">Lo mejor que ver aquí (${piezasDe(l.id).length})</a>` : ''}</li>`;
+const filaLugar = (l, sub = '', guia) => `<li class="confoto">${mini(l.id)}<a href="#lugar/${l.id}"><strong>${esc(l.n)}</strong>${sub ? `<br><span class="s">${esc(sub)}</span>` : ''}</a>${guia ? `<a class="boton" href="${rutaGuia(l.id)}">Lo mejor que ver aquí (${piezasDe(l.id).length})</a><a class="boton" href="#mapa/${l.id}">Distancia y mapa</a>` : ''}</li>`;
 // Las grandes van en una caja aparte de la app: así no hay que bajarlas otra vez con cada versión.
 const CAJA_FOTOS = 'fotos-lugares-1', archivo = id => `foto-${id}.jpg`;
 async function fotosQueFaltan() {
@@ -517,7 +517,7 @@ function detectar() {
 function lugar(id) {
   const l = LUGARES.find(x => x.id === id); if (!l) return lugares();
   const f = l.b.map(n => TODO.find(x => x.n === n)).filter(Boolean), h = HISTORIA[id];
-  vista.innerHTML = `<div class="fila"><a class="boton" href="#lugares">Todos los lugares</a><a class="boton" href="#viaje">Mi viaje</a></div><div class="titulo">${mini(id)}<h2>${esc(l.n)}</h2></div><p>${esc(l.res)}</p><div class="menu">${id === 'museocairo' ? botonMuseo() : opcion('guia/' + id, 'ojo', 'Lo mejor que ver', piezasDe(id).length === 1 ? 'Con foto y en qué fijarte' : `${piezasDe(id).length} cosas con foto y en qué fijarte`)}</div><p><button id="aqui"></button></p>
+  vista.innerHTML = `<div class="fila"><a class="boton" href="#lugares">Todos los lugares</a><a class="boton" href="#viaje">Mi viaje</a></div><div class="titulo">${mini(id)}<h2>${esc(l.n)}</h2></div><p>${esc(l.res)}</p><div class="menu">${id === 'museocairo' ? botonMuseo() : opcion('guia/' + id, 'ojo', 'Lo mejor que ver', piezasDe(id).length === 1 ? 'Con foto y en qué fijarte' : `${piezasDe(id).length} cosas con foto y en qué fijarte`)}${opcion('mapa/' + id, 'sitio', 'Distancia y mapa', 'Lo lejos que está y cómo llegar, sin internet')}</div><p><button id="aqui"></button></p>
   <section class="historia"><h3>Quién lo construyó</h3><p>${esc(h.quien)}</p><h3>Cuándo</h3><p>${esc(h.cuando)}</p><h3>Cómo</h3><p>${esc(h.como)}</p>
   <details><summary><strong>Su historia paso a paso</strong></summary><dl>${h.t.map(([a, b]) => `<dt>${esc(a)}</dt><dd>${esc(b)}</dd>`).join('')}</dl></details>
   <p><strong>Un detalle:</strong> ${esc(h.dato)}</p></section>
@@ -527,6 +527,53 @@ function lugar(id) {
   $('#wi').onclick = () => verArticulos(id);
   const aqui = $('#aqui'), marca = () => { aqui.disabled = lugarReciente === id; aqui.textContent = aqui.disabled ? 'Has marcado que estás aquí' : 'Estoy aquí ahora'; }; marca();
   aqui.onclick = () => { ponerLugar(id); marca(); avisar('Anotado. Al leer signos, saldrá antes lo que suele verse aquí.'); };
+}
+
+/* ---------- Distancia y mapa: con el GPS y las calles guardadas, sin internet ---------- */
+// Algunos lugares son varios sitios separados: nombres en el mismo orden que gps en historia.js.
+const PUNTOS = { saqqara: ['Saqqara', 'Dahshur', 'Menfis'], nobles: ['Tumbas de Gurna', 'Deir el-Medina'], jalili: ['El bazar', 'Calle al-Muizz'], museoalejandria: ['Museo Grecorromano', 'Museo Nacional'], elefantina: ['Isla Elefantina', 'Tumbas de los nobles'] };
+const corto = l => l.n.replace(/ \(.*\)$/, '');
+const HACIA = ['el norte', 'el noreste', 'el este', 'el sureste', 'el sur', 'el suroeste', 'el oeste', 'el noroeste'];
+const hacia = (a, b, c, d) => HACIA[Math.round(Math.atan2((d - b) * Math.cos((a + c) / 2 * Math.PI / 180), c - a) * 4 / Math.PI + 8) % 8];
+let pararMapa = null, ultimaPos = null, puntoMapa = 0;
+function mapa(id, punto) {
+  const pal = PALOMAS.find(x => x.id === id && x.gps), l = pal || LUGARES.find(x => x.id === id); if (!l) return location.replace('#lugares');
+  pararMapa?.(); const gps = pal ? [pal.gps] : HISTORIA[id].gps, nom = PUNTOS[id], i = puntoMapa = punto || 0, [lat, lon] = gps[i], n = pal ? pal.punto : nom ? nom[i] : corto(l);
+  vista.innerHTML = `<div class="fila">${pal ? '<a class="boton" href="#palomas">Sobre los palomares</a>' : `<a class="boton" href="#lugar/${id}">Sobre este lugar</a><a class="boton" href="${rutaGuia(id)}">Lo mejor que ver</a>`}</div><h2>${esc(corto(l))}</h2>
+  ${nom ? `<div class="cats">${nom.map((x, j) => `<button data-p="${j}" aria-pressed="${j === i}">${esc(x)}</button>`).join('')}</div>` : ''}
+  <div id="lejos" role="status"></div><button class="pri ancho" id="dy">Ver lo lejos que estoy</button>
+  <canvas id="mp" role="img" aria-label="Mapa de la zona de ${esc(n)}"></canvas>
+  <div class="fila mandos"><button data-m="menos" aria-label="Alejar el mapa">−</button><button data-m="mas" aria-label="Acercar el mapa">+</button><button data-m="sitio">El sitio</button><button data-m="yo" hidden>Yo</button><button data-m="dos" hidden>Los dos</button></div>
+  <p class="s">Mueve el mapa con un dedo y amplíalo con dos. El sitio está marcado en rojo y tú, en azul. Funciona sin internet y tu posición no se envía a nadie.</p>
+  <button id="gm" class="ancho">Abrir la ruta en Google Maps</button><p class="s" style="margin-top:8px">Este mapa enseña las calles, pero no te guía paso a paso. Google Maps sí: usa internet, o la zona si la has descargado antes en su app.</p>
+  <p class="s">Mapa: © colaboradores de <a href="https://www.openstreetmap.org/copyright" id="osm">OpenStreetMap</a>, licencia ODbL.</p>`;
+  const otros = LUGARES.flatMap(o => HISTORIA[o.id].gps.map(([a, b], j) => ({ lat: a, lon: b, n: PUNTOS[o.id] ? PUNTOS[o.id][j] : corto(o), yo: o.id === id && j === i }))).filter(o => !o.yo);
+  const m = Mapa.crear($('#mp'), { lat, lon, n }, otros), lejos = $('#lejos'), dy = $('#dy'); let reloj = null, primera = true;
+  const pon = p => {
+    const km = distancia(p.lat, p.lon, lat, lon), junto = km < Math.max(.06, p.margen / 1000), pie = Math.max(1, Math.round(km * 1.3 / 4.5 * 60));
+    lejos.innerHTML = junto ? '<p class="lejos">Ya estás aquí</p>' : `<p class="lejos">${enKm(km)[0].toUpperCase() + enKm(km).slice(1)}, hacia ${hacia(p.lat, p.lon, lat, lon)}</p><p class="s">En línea recta. Por las calles es más.${km < 4 ? ` Andando, unos ${pie} minutos.` : ''}</p>`;
+    if (p.margen > 200) lejos.innerHTML += `<p class="baja">La posición no es exacta todavía: puede fallar en ${enKm(p.margen / 1000).replace('a unos ', 'unos ')}. Sal al aire libre.</p>`;
+    if (!Mapa.dentro(p.lat, p.lon)) lejos.innerHTML += '<p class="s">Ahora estás fuera de las zonas que tienen calles en el mapa.</p>';
+    dy.hidden = true; m.yo(p); vista.querySelectorAll('[data-m=yo],[data-m=dos]').forEach(b => b.hidden = false); if (primera) { primera = false; m.ver('dos'); }
+  };
+  const brujula = e => { if (e.absolute && e.alpha !== null) m.rumbo((360 - e.alpha + (screen.orientation?.angle || 0)) % 360); };
+  const seguir = () => {
+    if (!navigator.geolocation) { lejos.innerHTML = '<p class="baja">Este aparato no da la posición. Puedes usar el mapa igualmente.</p>'; dy.hidden = true; return; }
+    if (reloj !== null) return; dy.disabled = true; if (primera) lejos.innerHTML = '<p>Buscando tu posición. Sin internet puede tardar un minuto o dos: ponte al aire libre.</p>';
+    addEventListener('deviceorientationabsolute', brujula);
+    reloj = navigator.geolocation.watchPosition(p => { ultimaPos = { lat: p.coords.latitude, lon: p.coords.longitude, margen: p.coords.accuracy, t: Date.now() }; pon(ultimaPos); }, e => {
+      if (e.code === 1) { quitar(); dy.disabled = false; dy.hidden = false; lejos.innerHTML = '<p class="baja">No has dado permiso para usar la ubicación. Actívalo en los permisos de la app. El mapa funciona igual.</p>'; }
+      else if (primera) { quitar(); dy.disabled = false; lejos.innerHTML = '<p class="baja">Todavía no encuentro tu posición. Mira que la ubicación del móvil esté activada, sal al aire libre y prueba otra vez.</p>'; }
+    }, { enableHighAccuracy: true, timeout: 90000, maximumAge: 10000 });
+  };
+  const quitar = () => { if (reloj !== null) navigator.geolocation.clearWatch(reloj); reloj = null; removeEventListener('deviceorientationabsolute', brujula); };
+  pararMapa = () => { pararMapa = null; quitar(); m.parar(); };
+  dy.onclick = seguir; vista.querySelector('.mandos').onclick = e => { const b = e.target.closest('button')?.dataset.m; if (b === 'mas') m.zoom(1.6); else if (b === 'menos') m.zoom(1 / 1.6); else if (b) m.ver(b); };
+  if (nom) vista.querySelector('.cats').onclick = e => { const b = e.target.closest('button'); if (b) mapa(id, +b.dataset.p); };
+  $('#gm').onclick = async () => { const u = `https://www.google.com/maps/dir/?api=1&destination=${lat},${lon}`; if (!navigator.onLine || await permisoRed('Se abrirá Google Maps con la ruta hasta ' + n + '. Google recibirá el sitio y tu posición.')) open(u, '_blank', 'noopener'); };
+  $('#osm').onclick = async e => { e.preventDefault(); if (await permisoRed('Se abrirá la página de OpenStreetMap.')) open(e.target.href, '_blank', 'noopener'); };
+  if (ultimaPos && Date.now() - ultimaPos.t < 600000) { pon(ultimaPos); seguir(); }
+  else navigator.permissions?.query({ name: 'geolocation' }).then(p => { if (p.state === 'granted' && pararMapa && location.hash === '#mapa/' + id) seguir(); }).catch(() => {});
 }
 
 /* ---------- Lo mejor de cada lugar ---------- */
@@ -539,7 +586,7 @@ const museo = () => guia('museocairo');
 function guia(id) {
   const sitio = LUGARES.find(l => l.id === id), todas = piezasDe(id); if (!sitio || !todas.length) return location.replace('#mejor');
   const gem = id === 'museocairo', tops = todas.filter(m => m.top).length, filtra = todas.length > 5 && tops > 0, solo = filtra && soloTop, ver = todas.filter(m => !solo || m.top), lista = l => `<ul class="lista">${l.map(m => filaPieza(m)).join('')}</ul>`;
-  vista.innerHTML = `<div class="fila"><a class="boton" href="#lugar/${id}">Sobre este lugar</a><a class="boton" href="#mejor">Otros lugares</a></div>${gem ? '<h2>Lo mejor del Gran Museo Egipcio</h2>' : `<h2>Lo mejor que ver</h2><p><strong>${esc(sitio.n)}</strong></p>`}<p>${todas.length > 1 ? 'Van en el orden de la visita. ' : ''}Toca ${todas.length > 1 ? 'un' : 'el'} nombre para leer su historia y la foto para ampliarla.</p>${NOTAS_GUIA[id] ? `<p class="nota">${esc(NOTAS_GUIA[id])}</p>` : ''}
+  vista.innerHTML = `<div class="fila"><a class="boton" href="#lugar/${id}">Sobre este lugar</a><a class="boton" href="#mapa/${id}">Distancia y mapa</a><a class="boton" href="#mejor">Otros lugares</a></div>${gem ? '<h2>Lo mejor del Gran Museo Egipcio</h2>' : `<h2>Lo mejor que ver</h2><p><strong>${esc(sitio.n)}</strong></p>`}<p>${todas.length > 1 ? 'Van en el orden de la visita. ' : ''}Toca ${todas.length > 1 ? 'un' : 'el'} nombre para leer su historia y la foto para ampliarla.</p>${NOTAS_GUIA[id] ? `<p class="nota">${esc(NOTAS_GUIA[id])}</p>` : ''}
   ${filtra ? `<div class="cats"><button data-t="" aria-pressed="${!solo}">Todas (${todas.length})</button><button data-t="1" aria-pressed="${solo}">Imprescindibles (${tops})</button></div>` : ''}
   ${gem ? ZONAS_MUSEO.map(([z, d], i) => { const l = ver.filter(m => m.z === i); return l.length ? `<h3>${esc(z)}</h3><p class="s">${esc(d)}</p>${lista(l)}` : ''; }).join('') : lista(ver)}
   <p class="s" style="margin-top:16px">${gem ? 'El museo puede cambiar piezas de sitio o llevarlas a restaurar. Si no encuentras una, pregunta a un vigilante. Haz las fotos sin flash y mira los carteles de cada sala.' : 'Puede haber zonas cerradas o en obras: pregunta al guía. Haz las fotos sin flash y no toques las paredes.'}</p><div id="fotos"></div>`;
@@ -564,6 +611,8 @@ function verPieza(id) {
 
 /* ---------- Iconos ---------- */
 const TRAZOS = {
+  paloma: 'M3 11.500l3.200-.6C7 8.500 8.700 7 11 7c2.200 0 3.600 1.300 4.800 3.200L21 14.500l-5.500.7c-1.200 1.500-2.800 2.300-4.900 2.300-3.200 0-4.800-2.300-4.600-5.200M9.500 17.500V20.500M12.500 17.300V20.500M10 11.500c1.500 2 3.500 2.700 5.800 2.500',
+  sitio: 'M12 21c-4.500-5-6.800-8.300-6.800-11.300a6.800 6.800 0 0 1 13.600 0c0 3-2.300 6.300-6.800 11.300zM12 7.300a2.400 2.400 0 1 0 0 4.800 2.400 2.400 0 0 0 0-4.800z',
   ojo: 'M2.500 12c2.600-4.300 5.800-6.500 9.500-6.500s6.900 2.200 9.500 6.500c-2.600 4.300-5.800 6.500-9.500 6.500S5.100 16.300 2.500 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z',
   casa: 'M4 11l8-7 8 7M6 9.500V20h12V9.500M10 20v-6h4v6',
   camara: 'M4 7.500h4L9.500 5h5L16 7.500h4a1 1 0 0 1 1 1V18a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8.500a1 1 0 0 1 1-1zM12 9.500a3.500 3.500 0 1 0 0 7 3.500 3.500 0 0 0 0-7z',
@@ -596,12 +645,20 @@ function viaje() {
   const hoy = diaDeHoy();
   let nota = ''; try { nota = localStorage.notasViaje || ''; } catch { }
   vista.innerHTML = `<p><a class="boton" href="#inicio">Inicio</a></p><h2>Mi viaje</h2><p>Qué toca cada día. Toca un sitio para ver su historia y qué buscar. Funciona sin internet.</p><p class="s">El orden y las horas pueden cambiar: manda lo que diga el guía.</p>
-  ${VIAJE.map((x, i) => `<section class="res dia"${i === hoy ? ' id="hoy"' : ''}>${i === hoy ? '<p class="alta">Hoy</p>' : ''}<h3>${x.d} ${x.n}: ${esc(x.t)}</h3><ul>${x.p.map(p => `<li>${esc(p)}</li>`).join('')}</ul>${x.ojo ? `<p class="baja">${esc(x.ojo)}</p>` : ''}${x.v.length ? `<ul class="lista">${x.v.map(v => filaLugar(LUGARES.find(l => l.id === v), '', true)).join('')}</ul>` : ''}</section>`).join('')}
+  ${VIAJE.map((x, i) => `<section class="res dia"${i === hoy ? ' id="hoy"' : ''}>${i === hoy ? '<p class="alta">Hoy</p>' : ''}<h3>${x.d} ${x.n}: ${esc(x.t)}</h3><ul>${x.p.map(p => `<li>${esc(p)}</li>`).join('')}</ul>${x.ojo ? `<p class="baja">${esc(x.ojo)}</p>` : ''}${x.v.length ? `<ul class="lista">${x.v.map(v => filaLugar(LUGARES.find(l => l.id === v), x.n === 6 ? DIA_LIBRE[v] : '', true)).join('')}</ul>` : ''}${x.n === 6 ? `<p class="s">Los tiempos son orientativos: el tráfico de El Cairo cambia mucho. Precios en libras egipcias, mirados el 26 de diciembre de 2026; pueden cambiar. Lleva tarjeta: muchas taquillas ya no aceptan efectivo.</p><div class="menu">${opcion('palomas', 'paloma', 'Palomares de la calle al-Muizz', 'Qué ver, historia y distancia')}</div>` : ''}</section>`).join('')}
   <label for="nv">Mis notas del viaje</label><textarea id="nv" rows="5" placeholder="Horas nuevas, teléfonos, qué preguntar al guía"></textarea><p class="s">Se guardan solas y solo en este móvil.</p>`;
   $('#nv').value = nota; $('#nv').oninput = e => { try { localStorage.notasViaje = e.target.value; } catch { avisar('No he podido guardar la nota'); } }; $('#nv').onchange = () => navigator.storage?.persist?.();
   if (hoy >= 0 && !altura['#viaje']) $('#hoy').scrollIntoView();
 }
 
+/* ---------- Palomares de la calle al-Muizz ---------- */
+function palomas() {
+  const p = PALOMAS[0], l = x => `<dl>${x.map(([a, b]) => `<dt>${esc(a)}</dt><dd>${esc(b)}</dd>`).join('')}</dl>`;
+  vista.innerHTML = `<p><a class="boton" href="#viaje">Mi viaje</a></p><h2>${esc(p.n)}</h2><p>${esc(p.que)}</p><div class="menu">${opcion('mapa/' + p.id, 'sitio', 'Distancia y mapa', 'Lo lejos que está y cómo llegar, sin internet')}</div>
+  <section class="historia"><h3>La visita</h3>${l(p.d)}<h3>En qué fijarte</h3>${l(p.ver)}<h3>Su historia</h3>${l(p.his)}</section>
+  <p class="nota">Los palomares están en azoteas de casas privadas: se ven desde la calle. No siempre se distinguen a la primera, y las palomas vuelan solo si sus dueños las sueltan.</p>
+  <p class="s">Información buscada el 26 de diciembre de 2026.</p>`;
+}
 /* ---------- Ficha larga de un rey o un dios ---------- */
 function quien(id) {
   const x = Object.hasOwn(PERSONAJES, id) ? PERSONAJES[id] : null; if (!x) return location.replace('#libro');
@@ -787,16 +844,16 @@ async function prueba() {
 }
 
 /* ---------- Navegación ---------- */
-const RUTAS = { inicio, info, quien, saber, leer, foto, traduccion, ajustes, resultado, lugares, lugar, museo, guia, mejor, pieza: verPieza, viaje, libro, dudas, nueva, duda, prueba };
+const RUTAS = { inicio, info, quien, saber, leer, foto, traduccion, ajustes, resultado, lugares, lugar, mapa, palomas, museo, guia, mejor, pieza: verPieza, viaje, libro, dudas, nueva, duda, prueba };
 // Al volver a una lista larga, se queda donde estabas.
 const altura = {}; let antes = ''; history.scrollRestoration = 'manual';
 $('nav').onclick = e => { const h = e.target.closest('a')?.getAttribute('href'); if (!h) return; if (h === location.hash) scrollTo(0, 0); else altura[h] = 0; };
 function ir() {
   altura[antes] = scrollY; antes = location.hash;
-  enCurso?.abort(); cerrarAviso?.(false); cerrarVisor?.();
+  enCurso?.abort(); cerrarAviso?.(false); cerrarVisor?.(); pararMapa?.();
   urls.forEach(u => URL.revokeObjectURL(u)); urls = [];
   const [r, a] = location.hash.slice(1).split('/'), f = Object.hasOwn(RUTAS, r) ? r : 'inicio';
-  const tab = { quien: 'libro', saber: Object.hasOwn(PERSONAJES, a) ? 'libro' : 'lugares', foto: 'leer', traduccion: 'leer', ajustes: 'libro', resultado: 'leer', lugar: 'lugares', museo: 'lugares', guia: 'lugares', mejor: 'lugares', pieza: 'lugares', viaje: 'lugares', nueva: 'dudas', duda: 'dudas', prueba: 'libro' }[f] || f;
+  const tab = { quien: 'libro', saber: Object.hasOwn(PERSONAJES, a) ? 'libro' : 'lugares', foto: 'leer', traduccion: 'leer', ajustes: 'libro', resultado: 'leer', lugar: 'lugares', mapa: 'lugares', palomas: 'lugares', museo: 'lugares', guia: 'lugares', mejor: 'lugares', pieza: 'lugares', viaje: 'lugares', nueva: 'dudas', duda: 'dudas', prueba: 'libro' }[f] || f;
   document.querySelectorAll('nav a').forEach(x => x.getAttribute('href') === '#' + tab ? x.setAttribute('aria-current', 'page') : x.removeAttribute('aria-current'));
   document.body.className = f === 'inicio' ? 'portada solo' : f === 'info' || f === 'viaje' ? 'solo' : '';
   scrollTo(0, 0);
